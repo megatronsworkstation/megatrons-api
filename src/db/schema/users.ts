@@ -81,31 +81,7 @@ export const authSessions = pgTable(
   ],
 );
 
-/** §5.4 — one challenge carries both the OTP and the magic-link token. */
-export const authChallenges = pgTable(
-  'auth_challenges',
-  {
-    id: id(),
-    userId: uuid('user_id').references(() => users.id),
-    email: text('email').notNull(),
-    emailNormalized: text('email_normalized').notNull(),
-    purpose: challengePurpose('purpose').notNull(),
-    otpHash: text('otp_hash').notNull(),
-    magicLinkTokenHash: text('magic_link_token_hash').notNull(),
-    returnPath: text('return_path'),
-    expiresAt: tsz('expires_at').notNull(),
-    attemptCount: integer('attempt_count').notNull().default(0),
-    consumedAt: tsz('consumed_at'),
-    revokedAt: tsz('revoked_at'),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    uniqueIndex('auth_challenges_magic_link_uq').on(t.magicLinkTokenHash),
-    index('auth_challenges_email_idx')
-      .on(t.emailNormalized, t.purpose, t.createdAt)
-      .where(sql`${t.consumedAt} is null and ${t.revokedAt} is null`),
-  ],
-);
+
 
 /** §6.2 — short-lived OAuth state (serverless: no in-memory store). */
 export const oauthStates = pgTable(

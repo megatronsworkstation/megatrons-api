@@ -36,7 +36,8 @@ export function registerCatalogRoutes(api: ApiRouter) {
 
       const allPlanPerks = await db.select({
         planId: planPerks.planId,
-        perkKey: perks.key
+        perkKey: perks.key,
+        perkLabel: perks.label
       })
       .from(planPerks)
       .innerJoin(perks, eq(planPerks.perkId, perks.id));
@@ -53,7 +54,7 @@ export function registerCatalogRoutes(api: ApiRouter) {
           durationUnit: p.durationUnit as any,
           dayCountingMode: (p.dayCountingMode as any) ?? null,
           accessSummary: `${p.durationValue} ${p.durationUnit.toLowerCase()}`, 
-          perks: allPlanPerks.filter(pp => pp.planId === p.id).map(pp => pp.perkKey)
+          perks: allPlanPerks.filter(pp => pp.planId === p.id).map(pp => ({ key: pp.perkKey, label: pp.perkLabel }))
         })),
         nextCursor: null
       };
