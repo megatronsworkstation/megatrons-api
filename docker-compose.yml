@@ -5,7 +5,7 @@ services:
       POSTGRES_USER: megatron
       POSTGRES_PASSWORD: megatron
       POSTGRES_DB: megatron
-    ports: ['5432:5432']
+    ports: ['5433:5432']
     volumes: ['pgdata:/var/lib/postgresql/data']
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U megatron']
@@ -13,7 +13,7 @@ services:
       retries: 20
   # S3-compatible stand-in for Supabase Storage / R2
   minio:
-    image: minio/minio:latest
+    image: coollabsio/minio:latest
     command: server /data --console-address ':9001'
     environment:
       MINIO_ROOT_USER: megatron

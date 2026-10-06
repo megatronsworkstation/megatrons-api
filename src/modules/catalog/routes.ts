@@ -1,5 +1,8 @@
+import { eq } from 'drizzle-orm';
 import type { ApiRouter } from '../../http/route.js';
 import { IdParams, page } from '../../http/schemas.js';
+import { getDb } from '../../db/client.js';
+import { plans, planPerks, perks } from '../../db/schema/catalog.js';
 import {
   AddPerkBody,
   AddPlanBody,
@@ -24,6 +27,37 @@ export function registerCatalogRoutes(api: ApiRouter) {
     auth: 'public',
     query: ListPlansQuery,
     response: { status: 200, description: 'Active plans', schema: page(Plan) },
+    handler: async () => {
+      const db = getDb();
+      
+      const activePlans = await db.select().from(plans)
+        .where(eq(plans.status, 'ACTIVE'))
+        .orderBy(plans.priceKobo);
+
+      const allPlanPerks = await db.select({
+        planId: planPerks.planId,
+        perkKey: perks.key
+      })
+      .from(planPerks)
+      .innerJoin(perks, eq(planPerks.perkId, perks.id));
+
+      return {
+        items: activePlans.map((p) => ({
+          id: p.id,
+          title: p.title,
+          icon: p.icon as any,
+          color: p.color,
+          priceKobo: p.priceKobo,
+          currency: p.currency as any,
+          durationValue: p.durationValue,
+          durationUnit: p.durationUnit as any,
+          dayCountingMode: (p.dayCountingMode as any) ?? null,
+          accessSummary: `${p.durationValue} ${p.durationUnit.toLowerCase()}`, 
+          perks: allPlanPerks.filter(pp => pp.planId === p.id).map(pp => pp.perkKey)
+        })),
+        nextCursor: null
+      };
+    }
   });
 }
 
