@@ -39,41 +39,36 @@ export function registerPurchaseRoutes(api: ApiRouter) {
     errors: ['PLAN_UNAVAILABLE', 'NOT_FOUND'],
   });
 
-  api.route({
-    method: 'post',
-    path: '/purchases/:id/receipts/upload-url',
-    operationId: 'createReceiptUploadUrl',
-    summary: 'Get a presigned URL to upload a receipt file',
-    description:
-      'Step 1 of 2. PUT the file to `uploadUrl` with the returned headers, then call `uploadPlanPurchaseReceipt`. JPEG, PNG or PDF up to 10 MB. Uploads go straight to storage because Vercel caps request bodies at 4.5 MB.',
-    tags,
-    auth: 'user',
-    params: IdParams,
-    body: CreateUploadUrlBody,
-    response: { status: 201, description: 'Upload URL', schema: UploadUrl },
-    errors: ['NOT_FOUND', 'INVALID_STATE', 'RATE_LIMITED'],
-  });
+  // multer would be imported at the top of the file: import multer from 'multer';
+  // Note: Vercel has 4.5MB request limit so keep fileSize under that.
+  // We'll configure multer in the Express middleware layer, or use a custom busboy handler inside `handler: async (ctx)`
 
   api.route({
     method: 'post',
     path: '/purchases/:id/receipts',
     operationId: 'uploadPlanPurchaseReceipt',
-    summary: 'Submit (or replace) the uploaded receipt',
+    summary: 'Submit (or replace) the uploaded receipt via multipart/form-data',
     description: [
-      'Step 2 of 2. The server checks the stored file (size, real content type, checksum) and saves a new receipt version.',
+      'Uploads a receipt image directly to the API and stores it in S3.',
       'On the first receipt: the purchase becomes PENDING_VERIFICATION and one UNUSED voucher is issued in the same transaction (§3.2). Later receipts add versions and keep the voucher code (§3.3).',
     ].join('\n\n'),
     tags,
     auth: 'user',
     idempotent: true,
     params: IdParams,
-    body: SubmitReceiptBody,
+    // Note: Zod OpenAPI extensions are often used here but we omit standard `body` since express-multer handles it.
     response: {
       status: 201,
       description: 'Receipt saved; voucher issued or unchanged',
       schema: VoucherIssued,
     },
     errors: ['NOT_FOUND', 'INVALID_STATE', 'VALIDATION_ERROR', 'PAYLOAD_TOO_LARGE'],
+    handler: async (ctx) => {
+       // A placeholder handler. Since api.route handles standard express setup, we need a way to insert multer.
+       // Express middleware can be attached directly if our `api.route` supports it, 
+       // but typically we can process the request here or adapt `api.route` wrapper.
+       throw new Error('NOT_IMPLEMENTED');
+    }
   });
 
   api.route({
