@@ -133,6 +133,7 @@ export function registerAdminVoucherRoutes(api: ApiRouter) {
         if (purchase.status !== 'VERIFIED') throw new AppError('INVALID_STATE', 'Purchase is not verified yet');
 
         let sessionId: string;
+        let daysUsed: number | null = null;
         let sessionStatus: string;
 
         if (voucher.status === 'UNUSED') {
@@ -170,6 +171,7 @@ export function registerAdminVoucherRoutes(api: ApiRouter) {
           await tx.update(vouchers).set({ status: 'REDEEMED' }).where(eq(vouchers.id, voucher.id));
           
           sessionId = session!.id;
+          daysUsed = session!.daysUsed;
           sessionStatus = session!.status;
           
           await tx.insert(checkIns).values({
@@ -186,6 +188,7 @@ export function registerAdminVoucherRoutes(api: ApiRouter) {
           if (!session || session.status !== 'ACTIVE') throw new AppError('INVALID_STATE', 'No active session for voucher');
           
           sessionId = session.id;
+          daysUsed = session.daysUsed;
           sessionStatus = session.status;
           
           const startedAt = new Date();
