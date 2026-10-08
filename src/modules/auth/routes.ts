@@ -1,86 +1,61 @@
 import { getDb } from '../../db/client.js';
 import type { ApiRouter } from '../../http/route.js';
-import { ChallengeAck } from '../me/schemas.js';
 import {
-  AppleCallbackBody,
-  AuthResult,
-  CompleteMagicLinkBody,
   OAuthCallbackQuery,
   OAuthProviderParams,
   OAuthUrl,
   OAuthUrlQuery,
-  RequestEmailLoginBody,
-  VerifyOtpBody,
 } from './schemas.js';
-import { clearSessionCookie, revokeAuthSession } from './session.js';
+import { clearSessionCookie, revokeAuthSession, createAuthSession, setSessionCookie } from './session.js';
+import { authAccounts, oauthStates, users } from '../../db/schema/users.js';
+import { normalizeEmail } from '../../lib/normalize.js';
+import { eq, and } from 'drizzle-orm';
+import crypto from 'node:crypto';
+import { env } from '../../config/env.js';
 
 export function registerAuthRoutes(api: ApiRouter) {
-  api.route({
-    method: 'post',
-    path: '/auth/email/request',
-    operationId: 'requestEmailLogin',
-    summary: 'Send a login OTP + magic link',
-    description: [
-      'Checks deliverability first (Plunk verify): undeliverable, no-MX and disposable addresses are rejected with `EMAIL_UNDELIVERABLE` (with `details.suggestedEmail` for typos). The check runs for every address, so it reveals nothing about which emails have accounts.',
-      'Otherwise always returns the same acknowledgement. A new challenge invalidates older unused ones for the address. No account is created until the OTP or magic link is verified (§6.1).',
-    ].join('\n\n'),
-    tags: ['Auth'],
-    auth: 'public',
-    body: RequestEmailLoginBody,
-    response: { status: 202, description: 'Challenge sent', schema: ChallengeAck },
-    errors: ['EMAIL_UNDELIVERABLE', 'RATE_LIMITED'],
-  });
-
-  api.route({
-    method: 'post',
-    path: '/auth/email/magic-link',
-    operationId: 'completeMagicLink',
-    summary: 'Complete a magic link (explicit confirmation)',
-    description:
-      'The web landing page must call this from a user action; a plain GET of the link never consumes it (§6.1). Consumes the whole challenge, so its OTP stops working.',
-    tags: ['Auth'],
-    auth: 'public',
-    body: CompleteMagicLinkBody,
-    response: {
-      status: 200,
-      description: 'Signed in (EMAIL_LOGIN) or email changed (EMAIL_CHANGE)',
-      schema: AuthResult,
-      headers: { 'Set-Cookie': 'Session cookie (HTTP-only)' },
-    },
-    errors: ['AUTH_CHALLENGE_INVALID', 'ACCOUNT_INACTIVE', 'RATE_LIMITED'],
-  });
-
-  api.route({
-    method: 'post',
-    path: '/auth/email/otp',
-    operationId: 'verifyEmailOTP',
-    summary: 'Complete a challenge with its OTP',
-    description: 'Five failed attempts revoke the challenge.',
-    tags: ['Auth'],
-    auth: 'public',
-    body: VerifyOtpBody,
-    response: {
-      status: 200,
-      description: 'Signed in (EMAIL_LOGIN) or email changed (EMAIL_CHANGE)',
-      schema: AuthResult,
-      headers: { 'Set-Cookie': 'Session cookie (HTTP-only)' },
-    },
-    errors: ['AUTH_CHALLENGE_INVALID', 'ACCOUNT_INACTIVE', 'RATE_LIMITED'],
-  });
-
   api.route({
     method: 'get',
     path: '/auth/oauth/:provider/url',
     operationId: 'getOAuthURL',
-    summary: 'Start Google or Apple sign-in',
-    description:
-      '`intent=LINK` requires a signed-in user and links the provider to that account (§6.2).',
+    summary: 'Start Google sign-in',
+    description: 'Generates Google OAuth URL with state and PKCE.',
     tags: ['Auth'],
     auth: 'public',
     params: OAuthProviderParams,
     query: OAuthUrlQuery,
     response: { status: 200, description: 'Provider authorization URL', schema: OAuthUrl },
     errors: ['UNAUTHENTICATED'],
+    handler: async ({ query, params }) => {
+      if (params.provider !== 'google') {
+        throw new Error('NOT_IMPLEMENTED');
+      }
+      const state = crypto.randomUUID();
+      const codeVerifier = crypto.randomBytes(32).toString('base64url');
+      const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+      await getDb().insert(oauthStates).values({
+        stateHash: state,
+        provider: 'GOOGLE',
+        intent: query.intent || 'LOGIN',
+        codeVerifier,
+        returnPath: query.returnPath || '/',
+        expiresAt,
+      });
+
+      const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      url.searchParams.set('client_id', env.GOOGLE_CLIENT_ID || 'mock_client_id');
+      url.searchParams.set('redirect_uri', `${env.API_URL}/v1/auth/oauth/google/callback`);
+      url.searchParams.set('response_type', 'code');
+      url.searchParams.set('scope', 'openid email profile');
+      url.searchParams.set('state', state);
+      url.searchParams.set('code_challenge', codeChallenge);
+      url.searchParams.set('code_challenge_method', 'S256');
+
+      return { url: url.toString() };
+    }
   });
 
   api.route({
@@ -88,8 +63,7 @@ export function registerAuthRoutes(api: ApiRouter) {
     path: '/auth/oauth/:provider/callback',
     operationId: 'completeOAuth',
     summary: 'OAuth redirect target (Google)',
-    description:
-      'Validates state, PKCE and the provider response, then redirects to the saved return path. On an email match without a linked identity, redirects with `error=ACCOUNT_LINK_REQUIRED`.',
+    description: 'Handles the Google OAuth callback.',
     tags: ['Auth'],
     auth: 'public',
     params: OAuthProviderParams,
@@ -100,23 +74,119 @@ export function registerAuthRoutes(api: ApiRouter) {
       headers: { Location: 'Web app URL' },
     },
     errors: ['AUTH_CHALLENGE_INVALID', 'ACCOUNT_LINK_REQUIRED', 'ACCOUNT_INACTIVE'],
-  });
+    handler: async ({ query, params, res }) => {
+      if (params.provider !== 'google') {
+        throw new Error('NOT_IMPLEMENTED');
+      }
+      if (query.error || !query.code || !query.state) {
+        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=oauth_failed`);
+        return;
+      }
 
-  api.route({
-    method: 'post',
-    path: '/auth/oauth/:provider/callback',
-    operationId: 'completeOAuthFormPost',
-    summary: 'OAuth redirect target (Apple form_post)',
-    tags: ['Auth'],
-    auth: 'public',
-    params: OAuthProviderParams,
-    body: AppleCallbackBody,
-    response: {
-      status: 302,
-      description: 'Redirect to the web app',
-      headers: { Location: 'Web app URL' },
-    },
-    errors: ['AUTH_CHALLENGE_INVALID', 'ACCOUNT_LINK_REQUIRED', 'ACCOUNT_INACTIVE'],
+      const db = getDb();
+      const [oauthState] = await db
+        .select()
+        .from(oauthStates)
+        .where(eq(oauthStates.stateHash, query.state));
+
+      if (!oauthState || oauthState.expiresAt < new Date()) {
+        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=invalid_state`);
+        return;
+      }
+
+      // Mark consumed
+      await db.update(oauthStates).set({ consumedAt: new Date() }).where(eq(oauthStates.id, oauthState.id));
+
+      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: env.GOOGLE_CLIENT_ID || 'mock_client_id',
+          client_secret: env.GOOGLE_CLIENT_SECRET || 'mock_client_secret',
+          code: query.code,
+          grant_type: 'authorization_code',
+          redirect_uri: `${env.API_URL}/v1/auth/oauth/google/callback`,
+          code_verifier: oauthState.codeVerifier!,
+        }),
+      });
+
+      if (!tokenRes.ok) {
+        console.error('Google token exchange failed', await tokenRes.text());
+        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=token_exchange_failed`);
+        return;
+      }
+
+      const tokenData = await tokenRes.json() as { access_token: string };
+      const access_token = tokenData.access_token;
+      
+      const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
+        headers: { Authorization: `Bearer ${access_token}` },
+      });
+      const userInfo = await userInfoRes.json() as { email?: string; id: string; name?: string; picture?: string };
+      
+      if (!userInfo.email) {
+        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=no_email`);
+        return;
+      }
+
+      const emailNormalized = normalizeEmail(userInfo.email);
+      const googleId = userInfo.id;
+
+      let user: { id: string } | undefined;
+
+      // 1. Look up authAccounts
+      const [account] = await db
+        .select()
+        .from(authAccounts)
+        .where(
+          and(
+            eq(authAccounts.provider, 'GOOGLE'),
+            eq(authAccounts.providerAccountId, googleId)
+          )
+        );
+
+      if (account) {
+        user = { id: account.userId };
+      } else {
+        // 2. Look up user by email
+        const [existingUser] = await db.select().from(users).where(eq(users.emailNormalized, emailNormalized));
+        
+        if (existingUser) {
+          user = existingUser;
+          // Link account
+          await db.insert(authAccounts).values({
+            userId: user.id,
+            provider: 'GOOGLE',
+            providerAccountId: googleId,
+          });
+        } else {
+          // 3. Create new user (name is left null intentionally as per spec)
+          const [newUser] = await db.insert(users).values({
+            email: userInfo.email,
+            emailNormalized,
+            emailVerifiedAt: new Date(),
+          }).returning();
+          user = newUser;
+
+          // Link account
+          await db.insert(authAccounts).values({
+            userId: user!.id,
+            provider: 'GOOGLE',
+            providerAccountId: googleId,
+          });
+        }
+      }
+
+      if (!user) {
+         res.redirect(`${env.WEB_ORIGINS[0]}/login?error=user_creation_failed`);
+         return;
+      }
+
+      const { token, expiresAt } = await createAuthSession(db, user.id);
+      setSessionCookie(res, token, expiresAt);
+
+      res.redirect(env.WEB_ORIGINS[0] + (oauthState.returnPath === '/' ? '' : oauthState.returnPath));
+    }
   });
 
   api.route({

@@ -143,7 +143,12 @@ export class ApiRouter {
       if (res.headersSent) return;
       if (def.response.schema && result !== undefined) {
         // Parsing strips unknown keys, so internal columns (hashes, ciphertexts) cannot leak.
-        res.status(def.response.status).json(def.response.schema.parse(result));
+        try {
+          res.status(def.response.status).json(def.response.schema.parse(result));
+        } catch (error) {
+          console.error(`[Zod Response Error in ${def.operationId}]:`, error);
+          throw error;
+        }
       } else {
         res.status(def.response.status).end();
       }

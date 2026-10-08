@@ -31,17 +31,154 @@ export function registerSessionRoutes(api: ApiRouter) {
     tags,
     auth: 'user',
     response: { status: 200, description: 'Active session', schema: ActiveSessionResponse },
+    handler: async (ctx) => {
+      const { getDb } = await import('../../db/client.js');
+      const db = getDb();
+      const { usageSessions, checkIns } = await import('../../db/schema/sessions.js');
+      const { vouchers } = await import('../../db/schema/purchases.js');
+      const { eq, and, isNull, sql } = await import('drizzle-orm');
+      
+      const serverNow = new Date();
+      const businessDate = serverNow.toISOString().split('T')[0] as string;
+      
+      // Get active session
+      const [session] = await db
+        .select()
+        .from(usageSessions)
+        .where(and(eq(usageSessions.userId, ctx.auth!.user.id), eq(usageSessions.status, 'ACTIVE')));
+      
+      let todayCheckIn = null;
+      if (session) {
+        const [checkIn] = await db
+          .select()
+          .from(checkIns)
+          .where(and(eq(checkIns.usageSessionId, session.id), eq(checkIns.businessDate, businessDate)));
+        todayCheckIn = checkIn || null;
+      }
+
+      // Count unused vouchers
+      const [voucherCountRow] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(vouchers)
+        .where(and(eq(vouchers.userId, ctx.auth!.user.id), eq(vouchers.status, 'UNUSED')));
+
+      let mappedSession = null;
+      if (session) {
+        const plan = session.planSnapshot as any;
+        const now = serverNow.getTime();
+        const expiresAtMs = session.expiresAt ? session.expiresAt.getTime() : null;
+        let effectiveStatus = session.status;
+        if (effectiveStatus === 'ACTIVE' && expiresAtMs && now > expiresAtMs) {
+          effectiveStatus = 'EXPIRED';
+        }
+        
+        let attendingToday = !!todayCheckIn;
+        
+        const progress = {
+          kind: plan.durationUnit === 'HOURS' ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
+          daysUsed: session.daysUsed,
+          daysTotal: plan.durationUnit === 'DAYS' ? plan.durationValue : null,
+          daysRemaining: plan.durationUnit === 'DAYS' ? Math.max(0, plan.durationValue - (session.daysUsed || 0)) : null,
+          remainingSeconds: expiresAtMs ? Math.max(0, Math.floor((expiresAtMs - now) / 1000)) : null,
+          attendingToday,
+          displayText: plan.durationUnit === 'HOURS' ? 'Hourly session' : `Day ${session.daysUsed || 1} of ${plan.durationValue}`,
+        };
+
+        mappedSession = {
+          id: session.id,
+          status: session.status,
+          effectiveStatus,
+          plan,
+          voucherId: session.voucherId,
+          purchaseId: session.purchaseSessionId,
+          startedAt: session.startedAt.toISOString(),
+          startBusinessDate: session.startBusinessDate,
+          expiresAt: session.expiresAt?.toISOString() ?? null,
+          currentAccessEndsAt: todayCheckIn?.accessEndsAt?.toISOString() ?? session.expiresAt?.toISOString() ?? null,
+          shortenedFromMinutes: session.shortenedFromMinutes ?? null,
+          terminatedAt: session.terminatedAt?.toISOString() ?? null,
+          terminationReason: session.terminationReason ?? null,
+          progress,
+        };
+      }
+
+      return {
+        serverNow: serverNow.toISOString(),
+        session: mappedSession,
+        todayCheckIn: todayCheckIn ? {
+          id: todayCheckIn.id,
+          usageSessionId: todayCheckIn.usageSessionId,
+          businessDate: todayCheckIn.businessDate,
+          checkedInAt: todayCheckIn.checkedInAt.toISOString(),
+          accessEndsAt: todayCheckIn.accessEndsAt.toISOString(),
+          closingAt: todayCheckIn.closingAt.toISOString(),
+        } : null,
+        unusedVoucherCount: Number(voucherCountRow?.count || 0),
+      } as any;
+    }
   });
 
   api.route({
     method: 'get',
     path: '/me/sessions',
     operationId: 'getPastSessions',
-    summary: 'My expired and terminated sessions',
+    summary: 'My sessions (all statuses)',
     tags,
     auth: 'user',
     query: ListMySessionsQuery,
-    response: { status: 200, description: 'Past sessions', schema: page(UsageSession) },
+    response: { status: 200, description: 'Sessions', schema: page(UsageSession) },
+    handler: async (ctx) => {
+      const { getDb } = await import('../../db/client.js');
+      const db = getDb();
+      const { usageSessions } = await import('../../db/schema/sessions.js');
+      const { eq, desc } = await import('drizzle-orm');
+
+      const rows = await db
+        .select()
+        .from(usageSessions)
+        .where(eq(usageSessions.userId, ctx.auth!.user.id))
+        .orderBy(desc(usageSessions.startedAt));
+
+      return {
+        items: rows.map((s) => {
+          const plan = s.planSnapshot as any;
+          const now = new Date().getTime();
+          const expiresAtMs = s.expiresAt ? s.expiresAt.getTime() : null;
+          let effectiveStatus = s.status;
+          if (effectiveStatus === 'ACTIVE' && expiresAtMs && now > expiresAtMs) {
+            effectiveStatus = 'EXPIRED';
+          }
+          const progress = {
+            kind: plan.durationUnit === 'HOURS' ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
+            daysUsed: s.daysUsed,
+            daysTotal: plan.durationUnit === 'DAYS' ? plan.durationValue : null,
+            daysRemaining: plan.durationUnit === 'DAYS' ? Math.max(0, plan.durationValue - (s.daysUsed || 0)) : null,
+            remainingSeconds: expiresAtMs ? Math.max(0, Math.floor((expiresAtMs - now) / 1000)) : null,
+            attendingToday: false,
+            displayText: plan.durationUnit === 'HOURS' ? 'Hourly session' : `Day ${s.daysUsed || 1} of ${plan.durationValue}`,
+          };
+          return {
+            id: s.id,
+            status: s.status,
+            effectiveStatus,
+            plan,
+            voucherId: s.voucherId,
+            purchaseId: s.purchaseSessionId,
+            startedAt: s.startedAt.toISOString(),
+            startBusinessDate: s.startBusinessDate,
+            expiresAt: s.expiresAt?.toISOString() ?? null,
+            currentAccessEndsAt: s.expiresAt?.toISOString() ?? null,
+            shortenedFromMinutes: s.shortenedFromMinutes ?? null,
+            terminatedAt: s.terminatedAt?.toISOString() ?? null,
+            terminationReason: s.terminationReason ?? null,
+            progress,
+          };
+        }),
+        total: rows.length,
+        page: 1,
+        pageSize: rows.length,
+      } as any;
+    },
   });
 }
 

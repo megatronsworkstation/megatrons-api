@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client.js';
-import { authAccounts } from '../../db/schema/index.js';
+import { authAccounts, users } from '../../db/schema/index.js';
 import type { ApiRouter } from '../../http/route.js';
 import type { SessionUser } from '../auth/session.js';
-import { ChallengeAck, ChangeEmailBody, Me, UpdateMeBody } from './schemas.js';
+import { Me, UpdateMeBody } from './schemas.js';
 
 export async function toMe(user: SessionUser) {
   const providers = await getDb()
@@ -18,7 +18,7 @@ export async function toMe(user: SessionUser) {
     phone: user.phone,
     role: user.type,
     status: user.status,
-    profileComplete: !!user.name,
+    profileComplete: !!user.name && !!user.phone,
     linkedProviders: providers.map((p) => p.provider),
     createdAt: user.createdAt.toISOString(),
   };
@@ -41,24 +41,22 @@ export function registerMeRoutes(api: ApiRouter) {
     path: '/me',
     operationId: 'updateMe',
     summary: 'Update name and phone',
-    description: 'Setting `name` completes the profile for new customers.',
+    description: 'Setting `name` and `phone` completes the profile for new customers.',
     tags: ['Profile'],
     auth: 'user',
     body: UpdateMeBody,
     response: { status: 200, description: 'Updated profile', schema: Me },
-  });
-
-  api.route({
-    method: 'post',
-    path: '/me/email',
-    operationId: 'requestEmailChange',
-    summary: 'Start a verified email change',
-    description:
-      'Sends an OTP and magic link to the new address. The old address stays active until verification; then all sessions are revoked and the old address is notified (§6.3).',
-    tags: ['Profile'],
-    auth: 'user',
-    body: ChangeEmailBody,
-    response: { status: 202, description: 'Challenge sent', schema: ChallengeAck },
-    errors: ['EMAIL_UNDELIVERABLE', 'RATE_LIMITED', 'INVALID_STATE'],
+    handler: async ({ auth, body }) => {
+      const db = getDb();
+      const [updated] = await db.update(users)
+        .set({
+          name: body.name ?? undefined,
+          phone: body.phone ?? undefined
+        })
+        .where(eq(users.id, auth!.user.id))
+        .returning();
+      
+      return toMe(updated || auth!.user);
+    }
   });
 }

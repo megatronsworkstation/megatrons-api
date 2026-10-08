@@ -14,7 +14,7 @@ import {
 import { AdminPurchaseDetail, AdminReceiptMeta, VoucherSummary } from '../purchases/schemas.js';
 
 export const SessionKind = z
-  .enum(['HOURLY', 'SINGLE_DAY', 'ATTENDANCE_DAYS'])
+  .enum(['HOURLY', 'SINGLE_DAY', 'ATTENDANCE_DAYS', 'CONSECUTIVE_DAYS'])
   .meta({ id: 'SessionKind' });
 
 export const CheckIn = z

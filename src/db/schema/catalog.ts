@@ -5,13 +5,25 @@ import {
   index,
   integer,
   pgTable,
-  primaryKey,
   text,
   uniqueIndex,
-  uuid,
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, tsz, updatedAt } from './_shared.js';
-import { dayCountingMode, durationUnit, perkStatus, planStatus } from './enums.js';
+import { dayCountingMode, durationUnit, planStatus, planTier } from './enums.js';
+
+export const planTypes = pgTable(
+  'plan_types',
+  {
+    id: id(),
+    name: planTier('name').notNull(),
+    perks: text('perks').notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('plan_types_name_uq').on(t.name),
+  ]
+);
 
 /** §5.5 */
 export const plans = pgTable(
@@ -22,6 +34,7 @@ export const plans = pgTable(
     normalizedTitle: text('normalized_title').notNull(),
     icon: text('icon').notNull(),
     color: text('color').notNull(),
+    tier: planTier('tier').notNull().default('BASIC'),
     priceKobo: bigint('price_kobo', { mode: 'number' }).notNull(),
     currency: text('currency').notNull().default('NGN'),
     durationValue: integer('duration_value').notNull(),
@@ -47,37 +60,4 @@ export const plans = pgTable(
        or (${t.durationUnit} = 'DAYS' and (${t.durationValue} = 1 or ${t.dayCountingMode} is not null))`,
     ),
   ],
-);
-
-/** §5.6 */
-export const perks = pgTable(
-  'perks',
-  {
-    id: id(),
-    /** Stable machine key, e.g. FAST_INTERNET. Immutable after creation. */
-    key: text('key').notNull(),
-    label: text('label').notNull(),
-    normalizedLabel: text('normalized_label').notNull(),
-    status: perkStatus('status').notNull().default('ACTIVE'),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    uniqueIndex('perks_key_uq').on(t.key),
-    uniqueIndex('perks_normalized_label_uq').on(t.normalizedLabel),
-  ],
-);
-
-export const planPerks = pgTable(
-  'plan_perks',
-  {
-    planId: uuid('plan_id')
-      .notNull()
-      .references(() => plans.id),
-    perkId: uuid('perk_id')
-      .notNull()
-      .references(() => perks.id),
-    position: integer('position').notNull().default(0),
-  },
-  (t) => [primaryKey({ columns: [t.planId, t.perkId] }), index('plan_perks_perk_idx').on(t.perkId)],
 );

@@ -174,3 +174,9 @@ export const RejectPurchaseBody = z.object({
   }),
   reason: Reason.meta({ description: 'Shown to the customer' }),
 });
+
+export const VerifyPurchaseBody = z.object({
+  reviewedReceiptId: Id.meta({
+    description: 'Receipt version the admin looked at; must still be the latest',
+  }),
+});

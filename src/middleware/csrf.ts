@@ -13,9 +13,13 @@ export function originCheck(req: Request, _res: Response, next: NextFunction) {
   if (SAFE.has(req.method)) return next();
   const origin = req.get('origin');
   if (origin) {
-    if (!env.WEB_ORIGINS.includes(origin)) throw new AppError('FORBIDDEN', 'Origin not allowed.');
+    if (!env.WEB_ORIGINS.includes(origin) && env.NODE_ENV !== 'development') {
+      throw new AppError('FORBIDDEN', 'Origin not allowed.');
+    }
     return next();
   }
-  if (req.get('cookie')) throw new AppError('FORBIDDEN', 'Missing Origin header.');
+  if (req.get('cookie') && env.NODE_ENV !== 'development') {
+    throw new AppError('FORBIDDEN', 'Missing Origin header.');
+  }
   next();
 }
