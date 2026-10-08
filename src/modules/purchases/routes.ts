@@ -209,7 +209,7 @@ export function registerPurchaseRoutes(api: ApiRouter) {
         }).returning();
 
         let plainCode = '';
-        let isFirstReceipt = purchase.status === 'AWAITING_RECEIPT';
+        const isFirstReceipt = purchase.status === 'AWAITING_RECEIPT';
         
         if (isFirstReceipt) {
           // First receipt: generate and store voucher
