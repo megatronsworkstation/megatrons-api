@@ -203,7 +203,7 @@ export function registerAdminVoucherRoutes(api: ApiRouter) {
             if (!checkedInToday) {
               daysUsed = (session.daysUsed || 0) + 1;
               let newExpiresAt = session.expiresAt;
-              let newStatus = session.status;
+              const newStatus = session.status;
               if (daysUsed >= planSnap.durationValue) {
                 newExpiresAt = new Date(startedAt);
                 newExpiresAt.setHours(23, 59, 59, 999);

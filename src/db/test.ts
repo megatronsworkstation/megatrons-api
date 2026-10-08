@@ -40,7 +40,7 @@ async function main() {
       effectiveStatus = 'EXPIRED';
     }
     
-    let attendingToday = !!todayCheckIn;
+    const attendingToday = !!todayCheckIn;
     
     const progress = {
       kind: plan.durationUnit === 'HOURS' ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
