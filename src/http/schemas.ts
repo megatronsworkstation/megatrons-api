@@ -3,7 +3,6 @@ import { config } from '../config/index.js';
 import {
   DAY_COUNTING_MODES,
   DURATION_UNITS,
-  PERK_STATUSES,
   PLAN_STATUSES,
   PURCHASE_STATUSES,
   USAGE_SESSION_STATUSES,
@@ -42,7 +41,6 @@ export const Reason = z
 export const UserRole = z.enum(USER_TYPES).meta({ id: 'UserRole' });
 export const UserStatus = z.enum(USER_STATUSES).meta({ id: 'UserStatus' });
 export const PlanStatus = z.enum(PLAN_STATUSES).meta({ id: 'PlanStatus' });
-export const PerkStatus = z.enum(PERK_STATUSES).meta({ id: 'PerkStatus' });
 export const DurationUnit = z.enum(DURATION_UNITS).meta({ id: 'DurationUnit' });
 export const DayCountingMode = z.enum(DAY_COUNTING_MODES).meta({ id: 'DayCountingMode' });
 export const PurchaseStatus = z.enum(PURCHASE_STATUSES).meta({ id: 'PurchaseStatus' });

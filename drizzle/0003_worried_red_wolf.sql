@@ -1,0 +1,1 @@
+ALTER TABLE "perks" ADD COLUMN "tier" "plan_tier" DEFAULT 'BASIC' NOT NULL;
