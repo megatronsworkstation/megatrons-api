@@ -49,7 +49,7 @@ export function buildApi() {
       version: '1.0.0',
       description: [
         'Plan purchase, voucher and check-in system (v1 specification, 1 Oct 2026).',
-        '- **Auth:** HTTP-only session cookie. Writes from browsers must send an allowed `Origin`.',
+        '- **Auth:** Google sign-in with an HTTP-only session cookie. Cookie-authenticated writes require an allowed `Origin` and a session-bound `X-CSRF-Token` (GET `/v1/auth/csrf`).',
         '- **Times:** timestamps are UTC ISO 8601; business dates (`YYYY-MM-DD`) and date filters are WAT (UTC+1). Date ranges are inclusive.',
         '- **Money:** integer kobo, NGN.',
         '- **Lists:** `{ items, nextCursor }`; pass `cursor` to continue.',

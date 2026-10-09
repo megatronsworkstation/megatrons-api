@@ -1,16 +1,16 @@
-import { sql } from 'drizzle-orm';
 import {
   boolean,
   index,
-  integer,
   jsonb,
   pgTable,
   text,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { createdAt, id, tsz, updatedAt } from './_shared.js';
-import { authProvider, challengePurpose, oauthIntent, userStatus, userType } from './enums.js';
+import { authProvider, oauthIntent, userStatus, userType } from './enums.js';
 
 /** §5.1 */
 export const users = pgTable(
@@ -80,10 +80,26 @@ export const authSessions = pgTable(
     index('auth_sessions_user_idx').on(t.userId),
   ],
 );
+/** Staff-created customer profiles require this explicit invitation plus Google proof. */
+export const customerInvitations = pgTable('customer_invitations', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  emailNormalized: text('email_normalized').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  encryptedToken: text('encrypted_token').notNull(),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  expiresAt: tsz('expires_at').notNull(),
+  claimedAt: tsz('claimed_at'),
+  revokedAt: tsz('revoked_at'),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('customer_invitations_token_hash_uq').on(t.tokenHash),
+  uniqueIndex('customer_invitations_pending_user_uq').on(t.userId)
+    .where(sql`${t.claimedAt} is null and ${t.revokedAt} is null`),
+  index('customer_invitations_expiry_idx').on(t.expiresAt),
+]);
 
-
-
-/** §6.2 — short-lived OAuth state (serverless: no in-memory store). */
+/** §6.2 — short-lived OAuth state, optionally bound to a customer invitation. */
 export const oauthStates = pgTable(
   'oauth_states',
   {
@@ -91,8 +107,11 @@ export const oauthStates = pgTable(
     stateHash: text('state_hash').notNull(),
     provider: authProvider('provider').notNull(),
     intent: oauthIntent('intent').notNull(),
-    /** Set for LINK intent: the authenticated user who started the link. */
+    /** LINK requester, or the customer bound to an invitation LOGIN. */
     userId: uuid('user_id').references(() => users.id),
+    authSessionId: uuid('auth_session_id').references(() => authSessions.id),
+    invitationId: uuid('invitation_id').references((): AnyPgColumn => customerInvitations.id),
+    browserBindingHash: text('browser_binding_hash'),
     codeVerifier: text('code_verifier'),
     nonce: text('nonce'),
     returnPath: text('return_path').notNull().default('/'),

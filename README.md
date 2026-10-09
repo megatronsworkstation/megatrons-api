@@ -3,8 +3,17 @@
 Plan purchase, voucher and check-in API: Express 5, TypeScript, Drizzle ORM, Postgres (Supabase), deployed to Vercel.
 
 - Build plan and scope: [docs/v1-plan.md](docs/v1-plan.md)
+- Frontend-facing contracts and handoff status: [docs/api-integration.md](docs/api-integration.md)
 - API docs: `http://localhost:4000/docs` (Scalar), raw spec at `/openapi.json` and in [openapi.json](openapi.json)
+- The checked-in OpenAPI snapshot still needs full regeneration for the latest implementation before client generation; the SSE operation has been updated from source inspection.
 - Business settings (hours, bank accounts, policies): [megatron.config.ts](megatron.config.ts)
+- Google sign-in, CSRF and admin setup: [docs/authentication.md](docs/authentication.md)
+- Catalog filters, plan editing and type perks: [docs/catalog.md](docs/catalog.md)
+- Purchases, multipart receipts, private storage and payment review: [docs/purchases.md](docs/purchases.md)
+- Check-in, access deadlines, attendance days and termination: [docs/check-in.md](docs/check-in.md)
+- Admin lists, customer management and Google invitation claims: [docs/admin-operations.md](docs/admin-operations.md)
+- Admin SSE connection, event payloads, resume and refetch targets: [docs/live-updates.md](docs/live-updates.md)
+- Transactional emails, retries, receipt journals and cron: [docs/jobs.md](docs/jobs.md)
 
 ## Local setup
 
@@ -17,6 +26,8 @@ npm run db:migrate
 npm run db:seed:sample        # bootstrap admin (BOOTSTRAP_ADMIN_EMAIL) + sample plans
 npm run dev                   # http://localhost:4000/docs
 ```
+
+`npm run db:seed` provisions the four plan types with empty perks alongside admin setup. Both seed modes preserve existing type settings; sample perks are only inserted for types that do not exist yet.
 
 Tests use a separate database (`TEST_DATABASE_URL`, default `postgres://megatron:megatron@localhost:5432/megatron_test`), which is reset from migrations on every run:
 
@@ -55,6 +66,6 @@ Migrations use `DATABASE_DIRECT_URL` (Supabase direct connection). The app uses 
 ## Deploying (Vercel)
 
 - Set the env vars from `.env.example` in the Vercel project. Generate secrets with `openssl rand -base64 48` (HASH_SECRET) and `openssl rand -base64 32` (VOUCHER_ENCRYPTION_KEY).
-- `vercel.json` schedules `GET /v1/internal/cron/run`; Vercel sends `Authorization: Bearer $CRON_SECRET`.
+- `vercel.json` schedules `GET /v1/internal/cron/run` every 15 minutes; Vercel sends `Authorization: Bearer $CRON_SECRET`. Verify the hosting plan supports that frequency, or use an authenticated external scheduler. See [jobs and provider requirements](docs/jobs.md).
 - Run `npm run db:migrate` against production before deploying schema-dependent code.
-- Provision the first admin with `npm run db:seed` (BOOTSTRAP_ADMIN_EMAIL). Admins are never created through public signup.
+- Let the intended admin sign in with Google, then promote that account with `npm run db:seed` (`BOOTSTRAP_ADMIN_EMAIL`). Existing unlinked admins require an explicit verified `BOOTSTRAP_ADMIN_GOOGLE_SUB`; see the authentication guide. Admin roles are never granted through public signup.

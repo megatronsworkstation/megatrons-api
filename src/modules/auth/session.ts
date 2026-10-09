@@ -5,6 +5,7 @@ import { env, isProd } from '../../config/env.js';
 import type { Executor } from '../../db/client.js';
 import { authSessions, users } from '../../db/schema/index.js';
 import { keyedHash, randomToken } from '../../lib/crypto.js';
+import { clearCsrfCookie, setCsrfCookie } from './csrf.js';
 
 /** §5.3, §6.3 — opaque cookie token; only its keyed hash is stored. */
 
@@ -87,8 +88,10 @@ function cookieOptions(): CookieOptions {
 
 export function setSessionCookie(res: Response, token: string, expiresAt: Date): void {
   res.cookie(SESSION_COOKIE, token, { ...cookieOptions(), expires: expiresAt });
+  setCsrfCookie(res, token, expiresAt);
 }
 
 export function clearSessionCookie(res: Response): void {
   res.clearCookie(SESSION_COOKIE, cookieOptions());
+  clearCsrfCookie(res);
 }

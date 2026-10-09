@@ -67,7 +67,7 @@ export const PageQuery = z.object({
     .default(config.pagination.defaultLimit),
   cursor: z
     .string()
-    .max(500)
+    .max(2048)
     .optional()
     .meta({ description: 'Opaque cursor from a previous page' }),
   order: z.enum(['asc', 'desc']).default('desc'),

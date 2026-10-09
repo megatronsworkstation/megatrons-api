@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateDateRanges } from '../../lib/list-filters.js';
 import {
   BusinessDate,
   Id,
@@ -60,4 +61,4 @@ export const AdminListVouchersQuery = PageQuery.extend({
   planId: Id.optional(),
   issuedFrom: BusinessDate.optional(),
   issuedTo: BusinessDate.optional(),
-});
+}).superRefine(validateDateRanges(['issuedFrom', 'issuedTo']));

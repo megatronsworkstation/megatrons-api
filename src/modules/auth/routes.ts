@@ -1,202 +1,77 @@
 import { getDb } from '../../db/client.js';
 import type { ApiRouter } from '../../http/route.js';
-import {
-  OAuthCallbackQuery,
-  OAuthProviderParams,
-  OAuthUrl,
-  OAuthUrlQuery,
-} from './schemas.js';
-import { clearSessionCookie, revokeAuthSession, createAuthSession, setSessionCookie } from './session.js';
-import { authAccounts, oauthStates, users } from '../../db/schema/users.js';
-import { normalizeEmail } from '../../lib/normalize.js';
-import { eq, and } from 'drizzle-orm';
-import crypto from 'node:crypto';
 import { env } from '../../config/env.js';
+import { AppError } from '../../lib/errors.js';
+import { logger } from '../../lib/logger.js';
+import { setCsrfCookie } from './csrf.js';
+import { clearGoogleOAuthCookie, completeGoogleOAuth, startGoogleOAuth } from './google.js';
+import { ClaimInvitationBody, CsrfToken, OAuthCallbackQuery, OAuthProviderParams, OAuthUrl, OAuthUrlQuery } from './schemas.js';
+import { clearSessionCookie, revokeAuthSession, setSessionCookie, SESSION_COOKIE } from './session.js';
 
 export function registerAuthRoutes(api: ApiRouter) {
   api.route({
-    method: 'get',
-    path: '/auth/oauth/:provider/url',
-    operationId: 'getOAuthURL',
-    summary: 'Start Google sign-in',
-    description: 'Generates Google OAuth URL with state and PKCE.',
-    tags: ['Auth'],
-    auth: 'public',
-    params: OAuthProviderParams,
-    query: OAuthUrlQuery,
-    response: { status: 200, description: 'Provider authorization URL', schema: OAuthUrl },
-    errors: ['UNAUTHENTICATED'],
-    handler: async ({ query, params }) => {
-      if (params.provider !== 'google') {
-        throw new Error('NOT_IMPLEMENTED');
-      }
-      const state = crypto.randomUUID();
-      const codeVerifier = crypto.randomBytes(32).toString('base64url');
-      const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
-
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-
-      await getDb().insert(oauthStates).values({
-        stateHash: state,
-        provider: 'GOOGLE',
-        intent: query.intent || 'LOGIN',
-        codeVerifier,
-        returnPath: query.returnPath || '/',
-        expiresAt,
-      });
-
-      const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-      url.searchParams.set('client_id', env.GOOGLE_CLIENT_ID || 'mock_client_id');
-      url.searchParams.set('redirect_uri', `${env.API_URL}/v1/auth/oauth/google/callback`);
-      url.searchParams.set('response_type', 'code');
-      url.searchParams.set('scope', 'openid email profile');
-      url.searchParams.set('state', state);
-      url.searchParams.set('code_challenge', codeChallenge);
-      url.searchParams.set('code_challenge_method', 'S256');
-
-      return { url: url.toString() };
-    }
-  });
-
-  api.route({
-    method: 'get',
-    path: '/auth/oauth/:provider/callback',
-    operationId: 'completeOAuth',
-    summary: 'OAuth redirect target (Google)',
-    description: 'Handles the Google OAuth callback.',
-    tags: ['Auth'],
-    auth: 'public',
-    params: OAuthProviderParams,
-    query: OAuthCallbackQuery,
-    response: {
-      status: 302,
-      description: 'Redirect to the web app',
-      headers: { Location: 'Web app URL' },
+    method: 'post', path: '/auth/invitations/claim', operationId: 'claimCustomerInvitation',
+    summary: 'Start verified Google sign-in for a customer invitation',
+    description: 'The invitation token alone cannot sign in. The callback also requires a verified Google email matching the invitation. Send the token in the JSON body after opening the invitation in the web app.',
+    tags: ['Auth'], auth: 'public', body: ClaimInvitationBody,
+    response: { status: 200, description: 'Google authorization URL', schema: OAuthUrl },
+    errors: ['AUTH_CHALLENGE_INVALID', 'ACCOUNT_INACTIVE', 'INVALID_STATE', 'FORBIDDEN', 'RATE_LIMITED', 'AUTH_PROVIDER_UNAVAILABLE'],
+    handler: async ({ body, auth, req, res }) => {
+      if (!env.WEB_ORIGINS.includes(req.get('origin') ?? '')) throw new AppError('FORBIDDEN', 'Start invitation claims from the configured web app.');
+      return startGoogleOAuth(getDb(), { intent: 'LOGIN', invitationToken: body.token, returnPath: body.returnPath, auth, req, res });
     },
-    errors: ['AUTH_CHALLENGE_INVALID', 'ACCOUNT_LINK_REQUIRED', 'ACCOUNT_INACTIVE'],
-    handler: async ({ query, params, res }) => {
-      if (params.provider !== 'google') {
-        throw new Error('NOT_IMPLEMENTED');
-      }
-      if (query.error || !query.code || !query.state) {
-        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=oauth_failed`);
-        return;
-      }
-
-      const db = getDb();
-      const [oauthState] = await db
-        .select()
-        .from(oauthStates)
-        .where(eq(oauthStates.stateHash, query.state));
-
-      if (!oauthState || oauthState.expiresAt < new Date()) {
-        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=invalid_state`);
-        return;
-      }
-
-      // Mark consumed
-      await db.update(oauthStates).set({ consumedAt: new Date() }).where(eq(oauthStates.id, oauthState.id));
-
-      const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          client_id: env.GOOGLE_CLIENT_ID || 'mock_client_id',
-          client_secret: env.GOOGLE_CLIENT_SECRET || 'mock_client_secret',
-          code: query.code,
-          grant_type: 'authorization_code',
-          redirect_uri: `${env.API_URL}/v1/auth/oauth/google/callback`,
-          code_verifier: oauthState.codeVerifier!,
-        }),
-      });
-
-      if (!tokenRes.ok) {
-        console.error('Google token exchange failed', await tokenRes.text());
-        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=token_exchange_failed`);
-        return;
-      }
-
-      const tokenData = await tokenRes.json() as { access_token: string };
-      const access_token = tokenData.access_token;
-      
-      const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
-        headers: { Authorization: `Bearer ${access_token}` },
-      });
-      const userInfo = await userInfoRes.json() as { email?: string; id: string; name?: string; picture?: string };
-      
-      if (!userInfo.email) {
-        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=no_email`);
-        return;
-      }
-
-      const emailNormalized = normalizeEmail(userInfo.email);
-      const googleId = userInfo.id;
-
-      let user: { id: string } | undefined;
-
-      // 1. Look up authAccounts
-      const [account] = await db
-        .select()
-        .from(authAccounts)
-        .where(
-          and(
-            eq(authAccounts.provider, 'GOOGLE'),
-            eq(authAccounts.providerAccountId, googleId)
-          )
-        );
-
-      if (account) {
-        user = { id: account.userId };
-      } else {
-        // 2. Look up user by email
-        const [existingUser] = await db.select().from(users).where(eq(users.emailNormalized, emailNormalized));
-        
-        if (existingUser) {
-          user = existingUser;
-          // Link account
-          await db.insert(authAccounts).values({
-            userId: user.id,
-            provider: 'GOOGLE',
-            providerAccountId: googleId,
-          });
-        } else {
-          // 3. Create new user (name is left null intentionally as per spec)
-          const [newUser] = await db.insert(users).values({
-            email: userInfo.email,
-            emailNormalized,
-            emailVerifiedAt: new Date(),
-          }).returning();
-          user = newUser;
-
-          // Link account
-          await db.insert(authAccounts).values({
-            userId: user!.id,
-            provider: 'GOOGLE',
-            providerAccountId: googleId,
-          });
-        }
-      }
-
-      if (!user) {
-         res.redirect(`${env.WEB_ORIGINS[0]}/login?error=user_creation_failed`);
-         return;
-      }
-
-      const { token, expiresAt } = await createAuthSession(db, user.id);
-      setSessionCookie(res, token, expiresAt);
-
-      res.redirect(env.WEB_ORIGINS[0] + (oauthState.returnPath === '/' ? '' : oauthState.returnPath));
-    }
+  });
+  api.route({
+    method: 'get', path: '/auth/oauth/:provider/url', operationId: 'getOAuthURL',
+    summary: 'Start Google sign-in or explicit account linking',
+    description: 'Uses single-use state, PKCE and a browser-bound callback cookie. LINK requires an active session and X-CSRF-Token.',
+    tags: ['Auth'], auth: 'public', params: OAuthProviderParams, query: OAuthUrlQuery,
+    response: { status: 200, description: 'Provider authorization URL', schema: OAuthUrl },
+    errors: ['UNAUTHENTICATED', 'ACCOUNT_INACTIVE', 'FORBIDDEN', 'RATE_LIMITED', 'AUTH_PROVIDER_UNAVAILABLE'],
+    handler: async ({ query, auth, req, res }) => startGoogleOAuth(getDb(), { ...query, auth, req, res }),
   });
 
   api.route({
-    method: 'post',
-    path: '/auth/logout',
-    operationId: 'logout',
-    summary: 'Revoke the current session',
-    tags: ['Auth'],
-    auth: 'user',
-    response: { status: 204, description: 'Signed out; cookie cleared' },
+    method: 'get', path: '/auth/oauth/:provider/callback', operationId: 'completeOAuth',
+    summary: 'Complete Google sign-in',
+    description: 'Verifies the ID-token signature, issuer, audience, nonce and verified email. Matching email addresses never automatically link accounts. Errors redirect to /login?error=<code>.',
+    tags: ['Auth'], auth: 'public', params: OAuthProviderParams, query: OAuthCallbackQuery,
+    response: { status: 302, description: 'Redirect to the web app', headers: { Location: 'Web app URL' } },
+    errors: ['AUTH_CHALLENGE_INVALID', 'ACCOUNT_LINK_REQUIRED', 'ACCOUNT_INACTIVE', 'UNAUTHENTICATED', 'AUTH_PROVIDER_UNAVAILABLE'],
+    handler: async ({ query, req, res, requestId }) => {
+      res.set('Cache-Control', 'no-store');
+      let destination: URL;
+      try {
+        const result = await completeGoogleOAuth(getDb(), { ...query, req });
+        if (result.session) setSessionCookie(res, result.session.token, result.session.expiresAt);
+        destination = new URL(result.returnPath, env.WEB_ORIGINS[0]);
+      } catch (error) {
+        const code = error instanceof AppError ? error.code : 'INTERNAL_ERROR';
+        if (!(error instanceof AppError)) logger.error({ provider: 'google', requestId }, 'Google OAuth completion failed');
+        destination = new URL('/login', env.WEB_ORIGINS[0]);
+        destination.searchParams.set('error', code);
+      }
+      // Clear the callback cookie before redirect() sends the response headers.
+      if (query.state) clearGoogleOAuthCookie(res, query.state);
+      res.redirect(destination.toString());
+    },
+  });
+
+  api.route({
+    method: 'get', path: '/auth/csrf', operationId: 'getCsrfToken',
+    summary: 'Get the token required for cookie-authenticated writes',
+    description: 'Sets the CSRF cookie and returns its session-bound value. Send it as X-CSRF-Token on writes and when starting account linking.',
+    tags: ['Auth'], auth: 'user',
+    response: { status: 200, description: 'CSRF token', schema: CsrfToken },
+    handler: async ({ req, res }) => {
+      res.set('Cache-Control', 'no-store');
+      return { token: setCsrfCookie(res, req.cookies[SESSION_COOKIE] as string) };
+    },
+  });
+
+  api.route({
+    method: 'post', path: '/auth/logout', operationId: 'logout', summary: 'Revoke the current session',
+    tags: ['Auth'], auth: 'user', response: { status: 204, description: 'Signed out; cookies cleared' },
     handler: async ({ auth, res }) => {
       await revokeAuthSession(getDb(), auth!.sessionId);
       clearSessionCookie(res);

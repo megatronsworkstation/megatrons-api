@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { validateDateRanges } from '../../lib/list-filters.js';
 import {
   BusinessDate,
   ErrorBody,
@@ -11,7 +12,7 @@ import {
   Timestamp,
   UserRef,
 } from '../../http/schemas.js';
-import { AdminPurchaseDetail, AdminReceiptMeta, VoucherSummary } from '../purchases/schemas.js';
+import { AdminPurchaseDetail, AdminReceiptMeta, VerifyPurchaseBody, VoucherSummary } from '../purchases/schemas.js';
 
 export const SessionKind = z
   .enum(['HOURLY', 'SINGLE_DAY', 'ATTENDANCE_DAYS', 'CONSECUTIVE_DAYS'])
@@ -84,6 +85,8 @@ export const ListMySessionsQuery = PageQuery.extend({
   status: z.enum(['EXPIRED', 'TERMINATED']).optional(),
   startedFrom: BusinessDate.optional(),
   startedTo: BusinessDate.optional(),
+}).refine((query) => !query.startedFrom || !query.startedTo || query.startedFrom <= query.startedTo, {
+  path: ['startedTo'], message: 'Must be on or after startedFrom',
 });
 
 // ---- Admin ----
@@ -107,14 +110,15 @@ export const AdminSessionDetail = AdminSession.extend({
 export const AdminListActiveSessionsQuery = PageQuery.extend({
   userId: Id.optional(),
   planId: Id.optional(),
-  search: z.string().trim().max(100).optional(),
+  search: z.string().trim().max(100).refine((value) => !value.includes('\0')).optional()
+    .meta({ description: 'Customer name/email/phone or the saved plan title' }),
 });
 
 export const AdminListPastSessionsQuery = AdminListActiveSessionsQuery.extend({
   status: z.enum(['EXPIRED', 'TERMINATED']).optional(),
   startedFrom: BusinessDate.optional(),
   startedTo: BusinessDate.optional(),
-});
+}).superRefine(validateDateRanges(['startedFrom', 'startedTo']));
 
 export const TodayCheckInsQuery = PageQuery.extend({
   userId: Id.optional(),
@@ -137,7 +141,7 @@ export const CheckInExistingResult = z
   })
   .meta({ id: 'CheckInResult' });
 
-export const TerminateSessionBody = z.object({ reason: Reason });
+export const TerminateSessionBody = z.object({ reason: Reason.refine((value) => !value.includes('\0')) });
 
 // ---- First check-in (§3.4, §9.4) ----
 
@@ -175,6 +179,7 @@ export const CheckInDetails = z
       paymentReference: true,
       paymentInstructions: true,
       submittedAt: true,
+      review: true,
     }),
     latestReceipt: AdminReceiptMeta.nullable(),
     activeSession: AdminSession.nullable(),
@@ -197,16 +202,9 @@ export const CheckInDetails = z
 export const ConfirmAndCheckInBody = z.object({
   voucherId: Id,
   reviewedReceiptId: Id.meta({ description: 'Must still be the latest receipt' }),
-  verifiedPaymentReference: z
-    .string()
-    .trim()
-    .min(4)
-    .max(100)
-    .meta({
-      description: 'Bank transaction id of the incoming transfer (not the customer narration)',
-    }),
-  paymentDestinationId: z.string().meta({ description: 'Config id of the receiving account' }),
-  receivedAmountKobo: z.int().positive(),
+  verifiedPaymentReference: VerifyPurchaseBody.shape.verifiedPaymentReference,
+  paymentDestinationId: VerifyPurchaseBody.shape.verifiedPaymentDestinationId,
+  receivedAmountKobo: Kobo,
   acknowledgedShortenedMinutes: z
     .int()
     .nonnegative()

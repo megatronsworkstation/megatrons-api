@@ -1,28 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client.js';
-import { authAccounts, users } from '../../db/schema/index.js';
+import { users } from '../../db/schema/index.js';
 import type { ApiRouter } from '../../http/route.js';
-import type { SessionUser } from '../auth/session.js';
+import { toMe } from './profile.js';
 import { Me, UpdateMeBody } from './schemas.js';
-
-export async function toMe(user: SessionUser) {
-  const providers = await getDb()
-    .select({ provider: authAccounts.provider })
-    .from(authAccounts)
-    .where(eq(authAccounts.userId, user.id));
-  return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
-    phone: user.phone,
-    role: user.type,
-    status: user.status,
-    profileComplete: !!user.name && !!user.phone,
-    linkedProviders: providers.map((p) => p.provider),
-    createdAt: user.createdAt.toISOString(),
-  };
-}
 
 export function registerMeRoutes(api: ApiRouter) {
   api.route({
@@ -33,7 +14,7 @@ export function registerMeRoutes(api: ApiRouter) {
     tags: ['Profile'],
     auth: 'user',
     response: { status: 200, description: 'Profile', schema: Me },
-    handler: async ({ auth }) => toMe(auth!.user),
+    handler: async ({ auth }) => toMe(getDb(), auth!.user),
   });
 
   api.route({
@@ -41,7 +22,7 @@ export function registerMeRoutes(api: ApiRouter) {
     path: '/me',
     operationId: 'updateMe',
     summary: 'Update name and phone',
-    description: 'Setting `name` and `phone` completes the profile for new customers.',
+    description: 'Setting `name` completes the profile. Phone is optional and can be cleared with null.',
     tags: ['Profile'],
     auth: 'user',
     body: UpdateMeBody,
@@ -51,12 +32,12 @@ export function registerMeRoutes(api: ApiRouter) {
       const [updated] = await db.update(users)
         .set({
           name: body.name ?? undefined,
-          phone: body.phone ?? undefined
+          phone: body.phone
         })
         .where(eq(users.id, auth!.user.id))
         .returning();
-      
-      return toMe(updated || auth!.user);
+
+      return toMe(db, updated || auth!.user);
     }
   });
 }

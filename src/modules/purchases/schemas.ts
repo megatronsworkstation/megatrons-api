@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { config } from '../../config/index.js';
+import { validateDateRanges } from '../../lib/list-filters.js';
 import {
   BusinessDate,
   Currency,
@@ -114,6 +115,8 @@ export const ListMyPurchasesQuery = PageQuery.extend({
   status: PurchaseStatus.optional(),
   createdFrom: BusinessDate.optional(),
   createdTo: BusinessDate.optional(),
+}).refine((query) => !query.createdFrom || !query.createdTo || query.createdFrom <= query.createdTo, {
+  path: ['createdTo'], message: 'Must be on or after createdFrom',
 });
 
 export const ReceiptParams = z.object({ id: Id, receiptId: Id });
@@ -159,6 +162,7 @@ export const AdminListPurchasesQuery = PageQuery.extend({
     .string()
     .trim()
     .max(100)
+    .refine((value) => !value.includes('\0'))
     .optional()
     .meta({ description: 'Customer name/email or payment reference' }),
   submittedFrom: BusinessDate.optional(),
@@ -166,17 +170,22 @@ export const AdminListPurchasesQuery = PageQuery.extend({
   reviewedFrom: BusinessDate.optional(),
   reviewedTo: BusinessDate.optional(),
   sort: z.enum(['createdAt', 'submittedAt', 'reviewedAt']).default('submittedAt'),
-});
+}).superRefine(validateDateRanges(['submittedFrom', 'submittedTo'], ['reviewedFrom', 'reviewedTo']));
 
 export const RejectPurchaseBody = z.object({
   reviewedReceiptId: Id.meta({
     description: 'Receipt version the admin looked at; must still be the latest',
   }),
-  reason: Reason.meta({ description: 'Shown to the customer' }),
+  reason: Reason.refine((value) => !value.includes('\0')).meta({ description: 'Shown to the customer' }),
 });
 
 export const VerifyPurchaseBody = z.object({
   reviewedReceiptId: Id.meta({
     description: 'Receipt version the admin looked at; must still be the latest',
   }),
+  verifiedPaymentReference: z.string().trim().min(3).max(120).refine((value) => !value.includes('\0'))
+    .meta({ description: 'The incoming bank transfer reference checked by the admin' }),
+  verifiedPaymentDestinationId: z.string().trim().min(1).max(80)
+    .meta({ description: 'Receiving account ID from configuration or this purchase’s saved payment instructions' }),
+  verifiedAmountKobo: Kobo.meta({ description: 'Amount confirmed against the bank transfer' }),
 });

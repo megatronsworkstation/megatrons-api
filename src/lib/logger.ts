@@ -21,6 +21,8 @@ export const logger = pino({
       '*.encryptedCode',
       '*.codeHash',
       '*.tokenHash',
+      '*.encryptedToken',
+      '*.leaseToken',
     ],
     censor: '[redacted]',
   },

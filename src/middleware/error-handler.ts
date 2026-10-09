@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../lib/errors.js';
 import { logger } from '../lib/logger.js';
+import { requestPathForLogs } from '../lib/request-path.js';
 
 export function notFoundHandler(_req: Request, _res: Response, next: NextFunction) {
   next(new AppError('NOT_FOUND', 'Route not found.'));
@@ -17,7 +18,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
         ? new AppError('PAYLOAD_TOO_LARGE', 'Request body is too large.')
         : new AppError('VALIDATION_ERROR', 'Malformed request body.');
   } else {
-    logger.error({ err, requestId: req.id, path: req.path }, 'unhandled error');
+    logger.error({ err, requestId: req.id, path: requestPathForLogs(req.path) }, 'unhandled error');
     appError = new AppError('INTERNAL_ERROR', 'Something went wrong. Please try again.');
   }
 

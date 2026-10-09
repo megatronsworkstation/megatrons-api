@@ -31,7 +31,7 @@ const EnvSchema = z.object({
 
   /** Keyed hashing for session tokens, OTPs, magic links, voucher codes. */
   HASH_SECRET: z.string().min(32),
-  /** AES-256-GCM key for encrypted voucher codes. Kept outside the database. */
+  /** AES-256-GCM key for voucher codes and invitation tokens. Kept outside the database. */
   VOUCHER_ENCRYPTION_KEY: base64Key32,
 
   CRON_SECRET: z.string().min(16).optional(),
@@ -44,6 +44,7 @@ const EnvSchema = z.object({
   S3_BUCKET: z.string().optional(),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_SESSION_TOKEN: z.string().optional(),
   S3_FORCE_PATH_STYLE: z
     .enum(['true', 'false'])
     .default('true')
@@ -58,6 +59,7 @@ const EnvSchema = z.object({
 
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_NAME: z.string().optional(),
+  BOOTSTRAP_ADMIN_GOOGLE_SUB: z.string().min(1).max(255).optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

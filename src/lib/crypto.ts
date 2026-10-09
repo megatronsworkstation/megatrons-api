@@ -5,12 +5,19 @@ import {
   createHmac,
   randomBytes,
   randomInt,
+  timingSafeEqual,
 } from 'node:crypto';
 import { env } from '../config/env.js';
 
 /** Keyed hash for tokens, OTPs and voucher codes. Domain-separated by `purpose`. */
 export function keyedHash(purpose: string, value: string): string {
   return createHmac('sha256', env.HASH_SECRET).update(`${purpose}:${value}`).digest('base64url');
+}
+
+export function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
 }
 
 export function sha256Hex(data: string | Buffer): string {

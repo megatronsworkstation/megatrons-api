@@ -2,6 +2,7 @@ import { v7 as uuidv7 } from 'uuid';
 import { getDb } from '../src/db/client.js';
 import { plans, purchaseSessions, users, vouchers } from '../src/db/schema/index.js';
 import { createAuthSession, SESSION_COOKIE } from '../src/modules/auth/session.js';
+import { CSRF_COOKIE, csrfToken } from '../src/modules/auth/csrf.js';
 import type { PlanSnapshot } from '../src/types/snapshots.js';
 
 export async function createUser(overrides: Partial<typeof users.$inferInsert> = {}) {
@@ -16,6 +17,16 @@ export async function createUser(overrides: Partial<typeof users.$inferInsert> =
 export async function loginCookie(userId: string) {
   const { token } = await createAuthSession(getDb(), userId);
   return `${SESSION_COOKIE}=${token}`;
+}
+
+export async function loginHeaders(userId: string) {
+  const { token } = await createAuthSession(getDb(), userId);
+  const csrf = csrfToken(token);
+  return {
+    Cookie: `${SESSION_COOKIE}=${token}; ${CSRF_COOKIE}=${csrf}`,
+    Origin: 'http://localhost:3000',
+    'X-CSRF-Token': csrf,
+  };
 }
 
 export async function createPlan() {

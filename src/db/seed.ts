@@ -1,13 +1,15 @@
 /**
  * Restricted setup process (§2.2): provisions the bootstrap admin from env.
- * `--sample` also adds example perks and plans for local development.
+ * Always provisions the four plan types; `--sample` adds example perks and plans.
  * Safe to re-run.
  */
 import { sql } from 'drizzle-orm';
 import { env } from '../config/env.js';
-import { normalizeEmail, normalizeText } from '../lib/normalize.js';
+import { normalizeText } from '../lib/normalize.js';
 import { closeDb, getDb } from './client.js';
-import { plans, planTypes, users } from './schema/index.js';
+import { plans, planTypes } from './schema/index.js';
+import { PLAN_TIERS } from './schema/enums.js';
+import { provisionBootstrapAdmin } from '../modules/auth/provision.js';
 
 const db = getDb();
 
@@ -17,26 +19,26 @@ async function seedAdmin() {
     return;
   }
   const email = env.BOOTSTRAP_ADMIN_EMAIL;
-  await db
-    .insert(users)
-    .values({
-      email,
-      emailNormalized: normalizeEmail(email),
-      name: env.BOOTSTRAP_ADMIN_NAME ?? 'Admin',
-      type: 'ADMIN',
-    })
-    .onConflictDoUpdate({ target: users.emailNormalized, set: { type: 'ADMIN' } });
-  console.log(`Admin ready: ${email} (sign in with an email code).`);
+  await provisionBootstrapAdmin(db, {
+    email, name: env.BOOTSTRAP_ADMIN_NAME, googleSubject: env.BOOTSTRAP_ADMIN_GOOGLE_SUB,
+  });
+  console.log(`Admin ready: ${email} (sign in with Google).`);
 }
 
-async function seedSamples() {
-  await db.insert(planTypes).values([
+async function seedTypes(sample: boolean) {
+  const samplePerks = [
     { name: 'BASIC', perks: 'Solar Power, Starlink Internet, Standard Workspace, Water' },
     { name: 'VIP', perks: 'Solar Power, Starlink Internet, Standard Workspace, Water, Private Space, VIP Refreshments, Private Table, Laptop Stand' },
     { name: 'CONFERENCE', perks: 'Adequate Seating, Projectors, Water Dispenser' },
     { name: 'ADDON', perks: '' }
-  ]).onConflictDoNothing();
+  ] as const;
+  await db.insert(planTypes).values(PLAN_TIERS.map((name) => ({
+    name,
+    perks: sample ? samplePerks.find((type) => type.name === name)!.perks : '',
+  }))).onConflictDoNothing({ target: planTypes.name });
+}
 
+async function seedSamples() {
   const samplePlans = [
     { title: 'Basic 1 Hour', tier: 'BASIC', icon: 'clock', color: '#10B981', priceKobo: 100_000, durationValue: 1, durationUnit: 'HOURS', dayCountingMode: null },
     { title: 'Basic 4 Hours', tier: 'BASIC', icon: 'clock', color: '#10B981', priceKobo: 300_000, durationValue: 4, durationUnit: 'HOURS', dayCountingMode: null },
@@ -64,11 +66,11 @@ async function seedSamples() {
         normalizedTitle: normalizeText(p.title),
         icon: p.icon,
         color: p.color,
-        tier: p.tier as any,
+        tier: p.tier,
         priceKobo: p.priceKobo,
         durationValue: p.durationValue,
         durationUnit: p.durationUnit,
-        dayCountingMode: p.dayCountingMode as any,
+        dayCountingMode: p.dayCountingMode,
       })
       .onConflictDoNothing({ target: plans.normalizedTitle, where: sql`status = 'ACTIVE'` });
   }
@@ -76,6 +78,7 @@ async function seedSamples() {
 }
 
 try {
+  await seedTypes(process.argv.includes('--sample'));
   await seedAdmin();
   if (process.argv.includes('--sample')) await seedSamples();
 } finally {

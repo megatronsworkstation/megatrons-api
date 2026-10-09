@@ -92,9 +92,9 @@ export const purchaseReceipts = pgTable(
 );
 
 /**
- * Presigned direct-to-storage uploads awaiting submission (Vercel's 4.5 MB body limit
- * rules out proxying 10 MB receipts through the API). Unclaimed rows and their
- * temporary objects are cleaned up by the cron task.
+ * Retained schema for the earlier direct-upload contract. Current receipt routes
+ * use bounded multipart uploads and do not create or consume these rows.
+ * Any legacy unclaimed objects still require a maintenance job.
  */
 export const receiptUploads = pgTable(
   'receipt_uploads',
@@ -119,6 +119,17 @@ export const receiptUploads = pgTable(
       .where(sql`${t.consumedAt} is null`),
   ],
 );
+
+/** Durable journal created before multipart PUT; removed with the receipt commit. */
+export const receiptObjectReservations = pgTable('receipt_object_reservations', {
+  id: id(),
+  storageKey: text('storage_key').notNull(),
+  expiresAt: tsz('expires_at').notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('receipt_object_reservations_key_uq').on(t.storageKey),
+  index('receipt_object_reservations_expiry_idx').on(t.expiresAt),
+]);
 
 /** §5.9 — one voucher per purchase; no expiry field by design. */
 export const vouchers = pgTable(

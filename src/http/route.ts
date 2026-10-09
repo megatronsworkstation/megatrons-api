@@ -52,6 +52,8 @@ export interface RouteDef<
   params?: P;
   query?: Q;
   body?: B;
+  /** Documents a body parsed by a dedicated handler, such as multipart uploads. */
+  externalBody?: { contentType: string; schema: z.ZodType };
   response: {
     status: number;
     description: string;
@@ -164,12 +166,14 @@ export class ApiRouter {
     const openApiPath = this.docsPrefix + def.path.replace(/:([A-Za-z_]+)/g, '{$1}');
 
     const errorCodes = new Set<ErrorCode>(def.errors ?? []);
-    if (def.params || def.query || def.body || def.idempotent) errorCodes.add('VALIDATION_ERROR');
+    const needsCsrf = (def.auth === 'user' || def.auth === 'admin') && def.method !== 'get';
+    if (def.params || def.query || def.body || def.externalBody || def.idempotent) errorCodes.add('VALIDATION_ERROR');
     if (def.auth === 'user' || def.auth === 'admin') {
       errorCodes.add('UNAUTHENTICATED');
       errorCodes.add('ACCOUNT_INACTIVE');
     }
     if (def.auth === 'admin') errorCodes.add('FORBIDDEN');
+    if (needsCsrf) errorCodes.add('FORBIDDEN');
     if (def.auth === 'cron') errorCodes.add('UNAUTHENTICATED');
     if (def.idempotent) errorCodes.add('IDEMPOTENCY_KEY_REUSED');
     if (!def.handler) errorCodes.add('NOT_IMPLEMENTED');
@@ -234,19 +238,28 @@ export class ApiRouter {
       requestParams: {
         ...(def.params ? { path: def.params } : {}),
         ...(def.query ? { query: def.query } : {}),
-        ...(def.idempotent
+        ...(def.idempotent || needsCsrf
           ? {
               header: z.object({
-                [IDEMPOTENCY_HEADER]: IdempotencyKey.meta({
-                  description: 'Unique per logical write; retries reuse it (§7)',
-                }),
+                ...(def.idempotent ? {
+                  [IDEMPOTENCY_HEADER]: IdempotencyKey.meta({
+                    description: 'Unique per logical write; retries reuse it (§7)',
+                  }),
+                } : {}),
+                ...(needsCsrf ? {
+                  'x-csrf-token': z.string().min(1).max(100).meta({
+                    description: 'Session-bound token from GET /v1/auth/csrf. Requires the companion CSRF cookie.',
+                  }),
+                } : {}),
               }),
             }
           : {}),
       },
-      ...(def.body
-        ? { requestBody: { required: true, content: { 'application/json': { schema: def.body } } } }
-        : {}),
+      ...(def.externalBody
+        ? { requestBody: { required: true, content: { [def.externalBody.contentType]: { schema: def.externalBody.schema } } } }
+        : def.body
+          ? { requestBody: { required: true, content: { 'application/json': { schema: def.body } } } }
+          : {}),
       responses,
     };
 

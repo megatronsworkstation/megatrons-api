@@ -37,7 +37,7 @@ export const notificationType = pgEnum('notification_type', [
   'VOUCHER_REVOKED',
   'SESSION_ACTIVATED',
 ]);
-export const notificationStatus = pgEnum('notification_status', ['PENDING', 'SENT', 'FAILED']);
+export const notificationStatus = pgEnum('notification_status', ['PENDING', 'SENT', 'FAILED', 'SKIPPED']);
 export const requestKeyStatus = pgEnum('request_key_status', ['IN_PROGRESS', 'COMPLETED']);
 
 export const USER_TYPES = userType.enumValues;

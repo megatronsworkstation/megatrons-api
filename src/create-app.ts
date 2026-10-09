@@ -7,10 +7,12 @@ import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
 import { API_PREFIX, buildApi } from './http/api.js';
 import { logger } from './lib/logger.js';
+import { requestPathForLogs } from './lib/request-path.js';
 import { loadAuth } from './middleware/auth.js';
-import { originCheck } from './middleware/csrf.js';
+import { csrfCheck, originCheck } from './middleware/csrf.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
+import { notificationBackground } from './modules/notifications/background.js';
 
 export function createApp() {
   const app = express();
@@ -30,7 +32,7 @@ export function createApp() {
         req: (req: { id: string; method: string; url: string }) => ({
           id: req.id,
           method: req.method,
-          url: req.url,
+          url: requestPathForLogs(req.url),
         }),
         res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
       },
@@ -49,21 +51,13 @@ export function createApp() {
       origin: env.WEB_ORIGINS,
       credentials: true,
       exposedHeaders: ['x-request-id'],
-      allowedHeaders: ['content-type', 'idempotency-key', 'x-request-id'],
+      allowedHeaders: ['content-type', 'idempotency-key', 'x-request-id', 'x-csrf-token'],
     }),
   );
   app.use(express.json({ limit: '100kb' }));
-  // Apple Sign In posts the callback as a form from appleid.apple.com.
-  app.use(
-    `${API_PREFIX}/auth/oauth/apple/callback`,
-    express.urlencoded({ extended: false, limit: '20kb' }),
-  );
   app.use(cookieParser());
-
-  app.use(API_PREFIX, (req, res, next) =>
-    req.path === '/auth/oauth/apple/callback' ? next() : originCheck(req, res, next),
-  );
-  app.use(API_PREFIX, loadAuth, router);
+  app.use(API_PREFIX, originCheck);
+  app.use(API_PREFIX, notificationBackground, loadAuth, csrfCheck, router);
 
   app.get('/', (_req, res) => {
     res.redirect('/docs');

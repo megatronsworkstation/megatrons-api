@@ -13,25 +13,6 @@ export interface AuthContext {
 
 /** Resolves the session cookie (if any) onto `req.auth`. Never rejects by itself. */
 export async function loadAuth(req: Request, _res: Response, next: NextFunction) {
-  // DEV MOCK BYPASS: Allow requests from the mock admin app UI
-  if (req.cookies?.['megatron_staff_token'] === 'mock_token_123' && env.NODE_ENV !== 'production') {
-    req.auth = {
-      user: {
-        id: 'usr_mock_dev_001',
-        email: 'staff@megatronsworkstation.com',
-        emailNormalized: 'staff@megatronsworkstation.com',
-        name: 'Joseph Taiwo',
-        type: 'ADMIN',
-        status: 'ACTIVE',
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        emailVerifiedAt: new Date(),
-      } as any,
-      sessionId: 'ses_mock_dev_001',
-    };
-    return next();
-  }
-
   const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
   req.auth = null;
   if (token && token.length <= 100) {

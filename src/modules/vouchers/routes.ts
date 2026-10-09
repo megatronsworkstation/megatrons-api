@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import type { ApiRouter } from '../../http/route.js';
 import { Accepted, IdParams, page, ReasonBody } from '../../http/schemas.js';
+import { getDb } from '../../db/client.js';
+import { getMyVoucher, listMyVouchers } from './read.js';
+import { getAdminVoucher } from './admin-read.js';
+import { listAdminVouchers } from './admin-list.js';
+import { resendVoucher, revokeVoucher } from './service.js';
+import { checkInVoucher } from '../sessions/service.js';
 import {
   AdminListVouchersQuery,
   AdminVoucher,
@@ -24,6 +30,10 @@ export function registerVoucherRoutes(api: ApiRouter) {
     auth: 'user',
     query: ListMyVouchersQuery,
     response: { status: 200, description: 'Vouchers', schema: page(Voucher) },
+    handler: async ({ auth, query, res }) => {
+      res.set('Cache-Control', 'no-store');
+      return listMyVouchers(getDb(), auth!.user.id, query);
+    },
   });
 
   api.route({
@@ -36,6 +46,10 @@ export function registerVoucherRoutes(api: ApiRouter) {
     params: IdOrCodeParams,
     response: { status: 200, description: 'Voucher', schema: VoucherDetail },
     errors: ['NOT_FOUND'],
+    handler: async ({ auth, params, res }) => {
+      res.set('Cache-Control', 'no-store');
+      return getMyVoucher(getDb(), auth!.user.id, params.idOrCode);
+    },
   });
 }
 
@@ -51,6 +65,10 @@ export function registerAdminVoucherRoutes(api: ApiRouter) {
     auth: 'admin',
     query: AdminListVouchersQuery,
     response: { status: 200, description: 'Vouchers', schema: page(AdminVoucher) },
+    handler: async ({ auth, query, res }) => {
+      res.set('Cache-Control', 'no-store');
+      return listAdminVouchers(getDb(), auth!.user.id, query);
+    },
   });
 
   api.route({
@@ -63,6 +81,10 @@ export function registerAdminVoucherRoutes(api: ApiRouter) {
     params: IdOrCodeParams,
     response: { status: 200, description: 'Voucher', schema: AdminVoucherDetail },
     errors: ['NOT_FOUND'],
+    handler: async ({ params, res }) => {
+      res.set('Cache-Control', 'no-store');
+      return getAdminVoucher(getDb(), params.idOrCode);
+    },
   });
 
   api.route({
@@ -73,9 +95,12 @@ export function registerAdminVoucherRoutes(api: ApiRouter) {
     description: 'Queues an email with the existing code; no new code is created.',
     tags,
     auth: 'admin',
+    idempotent: true,
     params: IdParams,
     response: { status: 202, description: 'Queued', schema: Accepted },
     errors: ['NOT_FOUND', 'INVALID_STATE'],
+    handler: async ({ auth, params, idempotencyKey, requestId }) =>
+      resendVoucher(getDb(), { id: auth!.user.id, requestId }, params.id, idempotencyKey!),
   });
 
   api.route({
@@ -84,147 +109,31 @@ export function registerAdminVoucherRoutes(api: ApiRouter) {
     operationId: 'revokeVoucher',
     summary: 'Revoke an unused voucher',
     description:
-      'Cancels its pending purchase and notifies the customer. Redeemed vouchers: terminate the session instead (§3.7).',
+      'Cancels its pending or verified purchase, preserves bank evidence and queues a notification. Redeemed vouchers use session termination.',
     tags,
     auth: 'admin',
     idempotent: true,
     params: IdParams,
-    body: ReasonBody,
+    body: ReasonBody.extend({ reason: ReasonBody.shape.reason.refine((value) => !value.includes('\0')) }),
     response: { status: 200, description: 'Revoked', schema: AdminVoucherDetail },
     errors: ['NOT_FOUND', 'INVALID_STATE', 'VOUCHER_REDEEMED', 'VOUCHER_REVOKED'],
+    handler: async ({ auth, params, body, idempotencyKey, requestId }) =>
+      revokeVoucher(getDb(), { id: auth!.user.id, requestId }, params.id, idempotencyKey!, body.reason),
   });
 
   api.route({
-    method: 'post',
-    path: '/vouchers/:code/check-in',
-    operationId: 'checkInVoucher',
-    summary: 'Check in a user using their voucher code',
-    tags,
-    auth: 'admin',
-    idempotent: true,
-    params: z.object({ code: z.string() }),
-    response: { 
-      status: 200, 
-      description: 'Checked In', 
-      schema: z.object({ sessionId: z.string(), daysUsed: z.number().nullable(), status: z.string() }) 
-    },
-    errors: ['NOT_FOUND', 'INVALID_STATE'],
-    handler: async (ctx) => {
-      const { getDb } = await import('../../db/client.js');
-      const db = getDb();
-      const { vouchers, purchaseSessions } = await import('../../db/schema/purchases.js');
-      const { usageSessions, checkIns } = await import('../../db/schema/sessions.js');
-      const { eq } = await import('drizzle-orm');
-      const { AppError } = await import('../../lib/errors.js');
-      const { voucherCodeHash } = await import('../../lib/crypto.js');
-
-      const code = ctx.params.code;
-      const hash = voucherCodeHash(code);
-
-      return await db.transaction(async (tx) => {
-        const [voucher] = await tx.select().from(vouchers).where(eq(vouchers.codeHash, hash));
-        if (!voucher) throw new AppError('NOT_FOUND', 'Voucher not found');
-        if (voucher.status !== 'UNUSED' && voucher.status !== 'REDEEMED') {
-          throw new AppError('INVALID_STATE', `Voucher is ${voucher.status}`);
-        }
-
-        const [purchase] = await tx.select().from(purchaseSessions).where(eq(purchaseSessions.id, voucher.purchaseSessionId));
-        if (!purchase) throw new AppError('NOT_FOUND', 'Purchase not found');
-        if (purchase.status !== 'VERIFIED') throw new AppError('INVALID_STATE', 'Purchase is not verified yet');
-
-        let sessionId: string;
-        let daysUsed: number | null = null;
-        let sessionStatus: string;
-
-        if (voucher.status === 'UNUSED') {
-          // First check in
-          const startedAt = new Date();
-          const startBusinessDate = startedAt.toISOString().split('T')[0] as string;
-          let expiresAt: Date | null = null;
-          let newDaysUsed: number | null = null;
-          
-          const planSnap: any = purchase.planSnapshot;
-
-          if (planSnap.durationUnit === 'HOURS') {
-            expiresAt = new Date(startedAt.getTime() + planSnap.durationValue * 60 * 60 * 1000);
-          } else {
-            newDaysUsed = 1;
-            if (planSnap.durationValue === 1) {
-              // Day pass
-              expiresAt = new Date(startedAt);
-              expiresAt.setHours(23, 59, 59, 999);
-            }
-          }
-
-          const [session] = await tx.insert(usageSessions).values({
-            userId: voucher.userId,
-            voucherId: voucher.id,
-            purchaseSessionId: purchase.id,
-            planSnapshot: planSnap,
-            status: 'ACTIVE',
-            startedAt,
-            startBusinessDate,
-            expiresAt,
-            daysUsed: newDaysUsed,
-          }).returning();
-
-          await tx.update(vouchers).set({ status: 'REDEEMED' }).where(eq(vouchers.id, voucher.id));
-          
-          sessionId = session!.id;
-          daysUsed = session!.daysUsed;
-          sessionStatus = session!.status;
-          
-          await tx.insert(checkIns).values({
-            usageSessionId: sessionId,
-            businessDate: startBusinessDate,
-            checkedInAt: startedAt,
-            checkedInBy: ctx.auth!.user.id,
-            accessEndsAt: expiresAt || new Date(startedAt.getTime() + 24 * 60 * 60 * 1000),
-            closingAt: new Date(startedAt.getTime() + 24 * 60 * 60 * 1000), // mock closing
-          });
-        } else {
-          // Already redeemed, find active session
-          const [session] = await tx.select().from(usageSessions).where(eq(usageSessions.voucherId, voucher.id));
-          if (!session || session.status !== 'ACTIVE') throw new AppError('INVALID_STATE', 'No active session for voucher');
-          
-          sessionId = session.id;
-          daysUsed = session.daysUsed;
-          sessionStatus = session.status;
-          
-          const startedAt = new Date();
-          const businessDate = startedAt.toISOString().split('T')[0] as string;
-          
-          const planSnap: any = session.planSnapshot;
-
-          // If it's a flexible day plan, increment daysUsed if it's a new day
-          if (planSnap.dayCountingMode === 'ATTENDANCE_DAYS') {
-            const existingCheckIns = await tx.select().from(checkIns).where(eq(checkIns.usageSessionId, sessionId));
-            const checkedInToday = existingCheckIns.some(c => c.businessDate === businessDate);
-            if (!checkedInToday) {
-              daysUsed = (session.daysUsed || 0) + 1;
-              let newExpiresAt = session.expiresAt;
-              const newStatus = session.status;
-              if (daysUsed >= planSnap.durationValue) {
-                newExpiresAt = new Date(startedAt);
-                newExpiresAt.setHours(23, 59, 59, 999);
-              }
-              await tx.update(usageSessions).set({ daysUsed, expiresAt: newExpiresAt, status: newStatus as any }).where(eq(usageSessions.id, sessionId));
-            }
-          }
-
-          // Insert checkin (ignoring unique constraint errors gracefully if already checked in)
-          await tx.insert(checkIns).values({
-            usageSessionId: sessionId,
-            businessDate,
-            checkedInAt: startedAt,
-            checkedInBy: ctx.auth!.user.id,
-            accessEndsAt: session.expiresAt || new Date(startedAt.getTime() + 24 * 60 * 60 * 1000),
-            closingAt: new Date(startedAt.getTime() + 24 * 60 * 60 * 1000),
-          }).onConflictDoNothing();
-        }
-
-        return { sessionId, daysUsed, status: sessionStatus };
-      });
-    },
+    method: 'post', path: '/vouchers/:code/check-in', operationId: 'checkInVoucher',
+    summary: 'Check in using a voucher with an existing bank review',
+    description: 'Uses the shared activation and attendance rules. Unused vouchers need complete saved bank verification. Late hourly activation requires acknowledgedShortenedMinutes. Repeated attendance uses the existing WAT-date record.',
+    tags, auth: 'admin', idempotent: true,
+    params: z.object({ code: z.string().trim().min(4).max(64) }),
+    body: z.object({ acknowledgedShortenedMinutes: z.int().nonnegative().optional() }),
+    response: { status: 200, description: 'Checked in',
+      schema: z.object({ sessionId: z.uuid(), daysUsed: z.int().nullable(), status: z.enum(['ACTIVE', 'EXPIRED', 'TERMINATED']) }) },
+    errors: ['NOT_FOUND', 'INVALID_STATE', 'ACCOUNT_INACTIVE', 'RECEIPT_CHANGED', 'PAYMENT_AMOUNT_MISMATCH',
+      'PAYMENT_ALREADY_USED', 'VOUCHER_REVOKED', 'USER_HAS_ACTIVE_SESSION', 'SESSION_EXPIRED', 'SESSION_TERMINATED',
+      'OUTSIDE_OPENING_HOURS', 'INSUFFICIENT_TIME_BEFORE_CLOSING'],
+    handler: async ({ auth, params, body, idempotencyKey, requestId }) =>
+      checkInVoucher(getDb(), { id: auth!.user.id, requestId }, params.code, idempotencyKey!, body.acknowledgedShortenedMinutes),
   });
 }

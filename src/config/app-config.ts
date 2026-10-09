@@ -71,6 +71,7 @@ export const AppConfigSchema = z
       resendIntervalSeconds: z.number().int().positive().default(60),
       sessionTtlDays: z.number().int().positive().default(30),
       oauthStateTtlMinutes: z.number().int().positive().default(10),
+      invitationTtlDays: z.number().int().min(1).max(30).default(7),
       /** Relative paths the web app may be redirected to after login. */
       allowedReturnPaths: z.array(z.string().startsWith('/')).default(['/']),
       rateLimits: z.object({
@@ -95,6 +96,19 @@ export const AppConfigSchema = z
       maxLimit: z.number().int().positive().default(100),
     }),
     requestKeyTtlDays: z.number().int().positive().default(7),
+    jobs: z.object({
+      batchSize: z.int().min(1).max(100).default(20),
+      leaseSeconds: z.int().min(30).max(600).default(120),
+      maxAttempts: z.int().min(1).max(20).default(8),
+      retryBaseSeconds: z.int().min(1).max(3600).default(60),
+      /** Below Plunk's hosted 24-hour key lifetime. Never extend blindly. */
+      retryWindowHours: z.number().positive().max(23).default(23),
+      receiptObjectTtlHours: z.int().min(1).max(168).default(24),
+      adminEventRetentionDays: z.int().min(1).max(90).default(7),
+      authRetentionDays: z.int().min(1).max(90).default(30),
+    }).default(() => ({ batchSize: 20, leaseSeconds: 120, maxAttempts: 8,
+      retryBaseSeconds: 60, retryWindowHours: 23, receiptObjectTtlHours: 24,
+      adminEventRetentionDays: 7, authRetentionDays: 30 })),
   })
   .superRefine((cfg, ctx) => {
     const ids = cfg.paymentDestinations.map((d) => d.id);

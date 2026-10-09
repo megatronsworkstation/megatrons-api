@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PLAN_TIERS } from '../../db/schema/enums.js';
 import {
   Currency,
   DayCountingMode,
@@ -11,6 +12,9 @@ import {
 } from '../../http/schemas.js';
 
 export const PlanIcon = z.string().meta({ id: 'PlanIcon' });
+const TypeName = z.enum(PLAN_TIERS);
+const noNullCharacter = (value: string) => !value.includes('\0');
+const nullCharacterMessage = 'Null characters are not allowed';
 export const PlanColor = z
   .string()
   .regex(/^#[0-9A-Fa-f]{6}$/, 'Expected #RRGGBB')
@@ -19,7 +23,7 @@ export const PlanColor = z
 export const PlanType = z
   .object({
     id: Id,
-    name: z.enum(['BASIC', 'VIP', 'CONFERENCE', 'ADDON']),
+    name: TypeName,
     perks: z.string(),
     createdAt: Timestamp,
     updatedAt: Timestamp,
@@ -32,7 +36,7 @@ export const Plan = z
     title: z.string(),
     icon: PlanIcon,
     color: z.string(),
-    type: z.enum(['BASIC', 'VIP', 'CONFERENCE', 'ADDON']),
+    type: TypeName,
     priceKobo: Kobo,
     currency: Currency,
     durationValue: z.int().positive(),
@@ -51,7 +55,10 @@ export const AdminPlan = Plan.extend({
 }).meta({ id: 'AdminPlan' });
 
 export const ListPlansQuery = PageQuery.extend({
-  search: z.string().trim().max(100).optional(),
+  cursor: z.string().min(1).max(2048).optional().meta({
+    description: 'Opaque cursor from the same catalog filters and ordering',
+  }),
+  search: z.string().trim().max(100).refine(noNullCharacter, nullCharacterMessage).optional(),
   durationUnit: DurationUnit.optional(),
   sort: z.enum(['createdAt', 'priceKobo', 'title']).default('priceKobo'),
   order: z.enum(['asc', 'desc']).default('asc'),
@@ -64,25 +71,26 @@ export const AdminListPlansQuery = ListPlansQuery.extend({
 });
 
 const PlanFields = z.object({
-  title: z.string().trim().min(2).max(80),
-  type: z.enum(['BASIC', 'VIP', 'CONFERENCE', 'ADDON']).default('BASIC'),
+  title: z.string().trim().min(2).max(80).refine(noNullCharacter, nullCharacterMessage),
+  type: TypeName,
   priceKobo: Kobo,
   durationValue: z.int().positive().max(366),
   durationUnit: DurationUnit,
   dayCountingMode: z
     .literal('ATTENDANCE_DAYS')
+    .nullable()
     .optional()
-    .meta({ description: 'Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.' }),
+    .meta({ description: 'Required for multi-day plans; use null to clear it for hourly plans. v1 supports ATTENDANCE_DAYS only.' }),
 });
 
-const dayRule = (p: { durationUnit?: string; durationValue?: number; dayCountingMode?: string }) =>
+const dayRule = (p: { durationUnit?: string; durationValue?: number; dayCountingMode?: string | null }) =>
   p.durationUnit !== 'DAYS' || (p.durationValue ?? 1) <= 1 || !!p.dayCountingMode;
-const hourRule = (p: { durationUnit?: string; dayCountingMode?: string }) =>
+const hourRule = (p: { durationUnit?: string; dayCountingMode?: string | null }) =>
   p.durationUnit !== 'HOURS' || !p.dayCountingMode;
 const hourMax = (p: { durationUnit?: string; durationValue?: number }) =>
   p.durationUnit !== 'HOURS' || (p.durationValue ?? 0) <= 24;
 
-export const AddPlanBody = PlanFields.refine(dayRule, {
+export const AddPlanBody = PlanFields.extend({ type: TypeName.default('BASIC') }).refine(dayRule, {
   path: ['dayCountingMode'],
   message: 'Required for multi-day plans',
 })
@@ -90,6 +98,7 @@ export const AddPlanBody = PlanFields.refine(dayRule, {
   .refine(hourMax, { path: ['durationValue'], message: 'Hourly plans must fit within one day' });
 
 export const UpdatePlanBody = PlanFields.partial()
-  .refine((b) => Object.keys(b).length > 0, 'Provide at least one field');
+  .refine((b) => Object.keys(b).length > 0, 'Provide at least one field')
+  .meta({ description: 'Merged with the locked current plan, then validated like creation. Omitted fields are preserved.' });
 
-export const UpdateTypeBody = z.object({ perks: z.string() });
+export const UpdateTypeBody = z.object({ perks: z.string().refine(noNullCharacter, nullCharacterMessage) });

@@ -49,14 +49,20 @@ export const notificationJobs = pgTable(
     /** Recipient address captured at enqueue time. */
     toEmail: text('to_email').notNull(),
     recordId: text('record_id'),
-    /** Template data. Must not contain secrets except where the email itself needs them. */
+    /** References and display data only. Resolve encrypted secrets at delivery time. */
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
     status: notificationStatus('status').notNull().default('PENDING'),
     attemptCount: integer('attempt_count').notNull().default(0),
     nextAttemptAt: tsz('next_attempt_at').notNull().defaultNow(),
     lockedUntil: tsz('locked_until'),
+    /** Fences late completions from a worker whose lease has been replaced. */
+    leaseToken: uuid('lease_token'),
+    /** Bounds retries within the provider's idempotency-key lifetime. */
+    firstAttemptAt: tsz('first_attempt_at'),
     lastError: text('last_error'),
     sentAt: tsz('sent_at'),
+    /** Provider acceptance receipt; SENT does not prove inbox delivery. */
+    providerMessageId: text('provider_message_id'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

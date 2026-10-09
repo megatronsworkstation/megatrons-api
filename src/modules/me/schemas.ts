@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Email, Id, Timestamp, UserRole, UserStatus } from '../../http/schemas.js';
+import { Id, Timestamp, UserRole, UserStatus } from '../../http/schemas.js';
 
 export const Name = z.string().trim().min(1).max(120);
 export const Phone = z
@@ -19,7 +19,7 @@ export const Me = z
     profileComplete: z
       .boolean()
       .meta({ description: 'False until a name is set (§6.1 profile completion)' }),
-    linkedProviders: z.array(z.enum(['GOOGLE', 'APPLE', 'EMAIL'])),
+    linkedProviders: z.array(z.enum(['GOOGLE'])),
     createdAt: Timestamp,
   })
   .meta({ id: 'Me' });
@@ -27,13 +27,3 @@ export const Me = z
 export const UpdateMeBody = z
   .object({ name: Name.optional(), phone: Phone.nullable().optional() })
   .refine((b) => Object.keys(b).length > 0, 'Provide at least one field');
-
-export const ChangeEmailBody = z.object({ newEmail: Email });
-
-export const ChallengeAck = z
-  .object({
-    challengeId: Id,
-    expiresAt: Timestamp,
-    resendAvailableAt: Timestamp,
-  })
-  .meta({ id: 'ChallengeAck', description: 'Identical for known and unknown addresses (§6.1)' });
