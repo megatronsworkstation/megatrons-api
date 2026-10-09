@@ -113,8 +113,8 @@ describe('invitation followed by verified Google sign-in', () => {
     const a = request.agent(app), b = request.agent(app);
     const [first, second] = await Promise.all([begin(a, fixture.token, fixture.email), begin(b, fixture.token, fixture.email)]);
     const results = await Promise.all([a.get(first.callback), b.get(second.callback)]);
-    expect(results.filter((response) => response.headers.location.endsWith('/dashboard'))).toHaveLength(1);
-    expect(results.filter((response) => response.headers.location.includes('AUTH_CHALLENGE_INVALID'))).toHaveLength(1);
+    expect(results.filter((response) => response.headers.location?.endsWith('/dashboard'))).toHaveLength(1);
+    expect(results.filter((response) => response.headers.location?.includes('AUTH_CHALLENGE_INVALID'))).toHaveLength(1);
     expect(await db.select().from(authAccounts).where(eq(authAccounts.userId, fixture.userId))).toHaveLength(1);
     expect(await db.select().from(authSessions).where(eq(authSessions.userId, fixture.userId))).toHaveLength(1);
   });

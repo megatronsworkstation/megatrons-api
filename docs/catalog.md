@@ -57,4 +57,4 @@ Plan and type changes write audit entries and admin events in the same database 
 
 The normal seed provisions all four types with empty perks. The sample seed inserts example perks for missing types and sample plans. Re-running either preserves existing type settings; use the admin type endpoint to change them.
 
-Catalog handlers and regression tests are prepared in source. The new coverage includes concurrent writes, restore conflicts, rollback of plan/audit changes when an event write fails, merged duration rules, snapshot preservation, list filters and cursor boundaries. Local execution, builds, typechecking, lint, tests and migrations remain deferred. The committed OpenAPI document also awaits regeneration.
+Catalog handlers and regression tests are prepared in source. The new coverage includes concurrent writes, restore conflicts, rollback of plan/audit changes when an event write fails, merged duration rules, snapshot preservation, list filters and cursor boundaries. `npm run typecheck` passes locally. App execution, builds, lint, tests and migrations remain deferred. The committed OpenAPI document also awaits regeneration.

@@ -22,7 +22,7 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 afterAll(closeDb);
-const write = (path: string, body: unknown, key = uuidv7()) => request(app).post(`/v1/admin${path}`).set(headers).set('Idempotency-Key', key).send(body);
+const write = (path: string, body: Record<string, unknown>, key = uuidv7()) => request(app).post(`/v1/admin${path}`).set(headers).set('Idempotency-Key', key).send(body);
 
 async function sessionFixture(userId: string, expiry: Date | null, status: 'ACTIVE' | 'EXPIRED' = 'ACTIVE') {
   const base = await createPurchaseWithVoucher(userId);

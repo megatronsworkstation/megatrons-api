@@ -60,6 +60,6 @@ For an existing unlinked admin, also set `BOOTSTRAP_ADMIN_GOOGLE_SUB` to a Googl
 
 ## Current implementation state
 
-Source changes, migrations `0005_oauth_browser_binding`, `0006_customer_invitations` and `0007_notification_delivery`, and regression tests are prepared. No app, migrations, build, typecheck, lint, tests or live Google flow have been executed for this change. The committed `openapi.json` still needs regeneration from route definitions when local execution is enabled.
+Source changes, migrations `0005_oauth_browser_binding`, `0006_customer_invitations` and `0007_notification_delivery`, and regression tests are prepared. `npm run typecheck` passes locally. No app, migrations, build, lint, tests or live Google flow have been executed for this change. The committed `openapi.json` still needs regeneration from route definitions when local execution is enabled.
 
 The next verification pass should install dependencies, regenerate the OpenAPI document, run the static checks and test suite against the disposable test database, then verify Google sign-in with the configured client. Apply the migration before deploying schema-dependent code. Expired OAuth-state and rate-limit cleanup belongs to the jobs milestone.

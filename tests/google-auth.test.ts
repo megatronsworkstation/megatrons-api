@@ -73,7 +73,7 @@ describe('Google-only authentication', () => {
     expect(flow.url.searchParams.get('code_challenge_method')).toBe('S256');
     expect(flow.url.searchParams.get('code_challenge')).toBeTruthy();
     expect(flow.started.headers['cache-control']).toBe('no-store');
-    expect(flow.started.headers['set-cookie'].join(';')).toContain('HttpOnly');
+    expect(flow.started.get('Set-Cookie')?.join(';')).toContain('HttpOnly');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -112,8 +112,8 @@ describe('Google-only authentication', () => {
     const agent = request.agent(app);
     const flow = await begin(agent);
     const results = await Promise.all([agent.get(flow.callback), agent.get(flow.callback)]);
-    expect(results.filter((response) => response.headers.location.endsWith('/dashboard'))).toHaveLength(1);
-    expect(results.filter((response) => response.headers.location.includes('AUTH_CHALLENGE_INVALID'))).toHaveLength(1);
+    expect(results.filter((response) => response.headers.location?.endsWith('/dashboard'))).toHaveLength(1);
+    expect(results.filter((response) => response.headers.location?.includes('AUTH_CHALLENGE_INVALID'))).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(2); // one token exchange and one signing-key lookup
   });
 
@@ -141,7 +141,7 @@ describe('Google-only authentication', () => {
     const a = request.agent(app), b = request.agent(app);
     const [first, second] = await Promise.all([begin(a, { identity }), begin(b, { identity })]);
     const results = await Promise.all([a.get(first.callback), b.get(second.callback)]);
-    expect(results.every((response) => response.headers.location.endsWith('/dashboard'))).toBe(true);
+    expect(results.every((response) => response.headers.location?.endsWith('/dashboard'))).toBe(true);
     expect(await db.select().from(users).where(eq(users.emailNormalized, identity.email))).toHaveLength(1);
     expect(await db.select().from(authAccounts).where(eq(authAccounts.providerAccountId, identity.subject))).toHaveLength(1);
   });
