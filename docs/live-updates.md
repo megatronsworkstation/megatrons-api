@@ -157,4 +157,4 @@ events.addEventListener('error', () => {
 
 ## Verification status
 
-This contract was checked against the route, stream loop and every current event producer by source inspection. The SSE operation in the checked-in OpenAPI snapshot is updated; other changed operations still await full regeneration. No app, stream connection, test, build, migration, OpenAPI generator or deployed proxy has been run for this implementation. Browser cookie/CORS behavior, replay, revocation and function-duration handling still require runtime verification before release.
+This contract was checked against the route, stream loop and every current event producer by source inspection. The full checked-in OpenAPI document has been regenerated from the routes, and `npm run openapi:check` passes. No app, stream connection, test, build, migration or deployed proxy has been run for this implementation. Browser cookie/CORS behavior, replay, revocation and function-duration handling still require runtime verification before release.

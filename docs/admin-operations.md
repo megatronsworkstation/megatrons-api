@@ -1,6 +1,6 @@
 # Admin operations and customer invitations
 
-These handlers, migration and regression tests are prepared in source. `npm run typecheck` passes locally. No local app, build, lint, test suite, migration or live provider flow has been run. Notification jobs are queued; delivery and cron are prepared in [jobs](jobs.md), with runtime/provider verification deferred. The committed OpenAPI document awaits regeneration.
+These handlers, migration and regression tests are prepared in source. `npm run typecheck` passes locally. No local app, build, lint, test suite, migration or live provider flow has been run. Notification jobs are queued; delivery and cron are prepared in [jobs](jobs.md), with runtime/provider verification deferred. The committed OpenAPI document is regenerated and passes `npm run openapi:check`.
 
 Admin dashboard subscribers use `GET /v1/admin/events`; the [SSE contract](live-updates.md) documents authentication, every named event and payload, refetch targets, replay retention and revoked access. The [frontend handoff](api-integration.md) indexes the complete set of backend integration guides.
 

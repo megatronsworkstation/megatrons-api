@@ -1,6 +1,6 @@
 # Check-in and session contract
 
-The handlers and regression coverage described here are prepared in source. `npm run typecheck` passes locally. App execution, tests, migrations and OpenAPI regeneration remain deferred. Activation and cancellation queue notifications; delivery belongs to the jobs milestone.
+The handlers and regression coverage described here are prepared in source. `npm run typecheck` passes locally. App execution, tests and migrations remain deferred. The committed OpenAPI document is regenerated and passes `npm run openapi:check`. Activation and cancellation queue notifications; delivery belongs to the jobs milestone.
 
 ## First arrival
 

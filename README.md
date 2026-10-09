@@ -5,7 +5,7 @@ Plan purchase, voucher and check-in API: Express 5, TypeScript, Drizzle ORM, Pos
 - Build plan and scope: [docs/v1-plan.md](docs/v1-plan.md)
 - Frontend-facing contracts and handoff status: [docs/api-integration.md](docs/api-integration.md)
 - API docs: `http://localhost:4000/docs` (Scalar), raw spec at `/openapi.json` and in [openapi.json](openapi.json)
-- The checked-in OpenAPI snapshot still needs full regeneration for the latest implementation before client generation; the SSE operation has been updated from source inspection.
+- The checked-in OpenAPI document is regenerated from the current route definitions and passes `npm run openapi:check`; use it for frontend client generation.
 - Business settings (hours, bank accounts, policies): [megatron.config.ts](megatron.config.ts)
 - Google sign-in, CSRF and admin setup: [docs/authentication.md](docs/authentication.md)
 - Catalog filters, plan editing and type perks: [docs/catalog.md](docs/catalog.md)

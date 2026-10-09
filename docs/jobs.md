@@ -1,6 +1,6 @@
 # Notification delivery and cron
 
-The worker, templates, cron handler, multipart receipt journal, migration `0007_notification_delivery` and regression tests are prepared in source. `npm run typecheck` passes locally. No local app, build, lint, test suite, migration or live provider flow has run. The committed OpenAPI document still needs regeneration. This work does not prove deployment, mailbox delivery or compatibility with a configured provider.
+The worker, templates, cron handler, multipart receipt journal, migration `0007_notification_delivery` and regression tests are prepared in source. `npm run typecheck` passes locally. No local app, build, lint, test suite, migration or live provider flow has run. The committed OpenAPI document is regenerated and passes `npm run openapi:check`. This work does not prove deployment, mailbox delivery or compatibility with a configured provider.
 
 ## Outbox delivery
 
