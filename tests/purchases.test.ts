@@ -19,6 +19,11 @@ const app = createApp();
 const db = getDb();
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT9kAAAAASUVORK5CYII=', 'base64');
 const pdf = Buffer.from('%PDF-1.4\nReceipt test\n%%EOF');
+
+function uniquePdfReceipt() {
+  return Buffer.from(`%PDF-1.4\n% Test receipt ${uuidv7()}\n%%EOF`);
+}
+
 let userId: string;
 let headers: Record<string, string>;
 let adminHeaders: Record<string, string>;
@@ -210,11 +215,12 @@ describe('receipt transactions', () => {
 describe('purchase and voucher access', () => {
   it('returns owned details and download links, hides storage internals, and blocks other customers', async () => {
     const purchase = await start();
-    const submitted = await upload(purchase.body.id as string).expect(201);
+    const receipt = uniquePdfReceipt();
+    const submitted = await upload(purchase.body.id as string, uuidv7(), receipt, 'application/pdf').expect(201);
     const receiptId = submitted.body.purchase.latestReceipt.id as string;
     const otherHeaders = await loginHeaders((await createUser()).id);
     await request(app).get(`/v1/me/purchases/${purchase.body.id}`).set(otherHeaders).expect(404);
-    await upload(purchase.body.id as string, uuidv7(), png, 'image/png', otherHeaders).expect(404);
+    await upload(purchase.body.id as string, uuidv7(), receipt, 'application/pdf', otherHeaders).expect(404);
     const url = `/v1/me/purchases/${purchase.body.id}/receipts/${receiptId}/url`;
     await request(app).get(url).set(otherHeaders).expect(404);
     const signed = await request(app).get(url).set(headers).expect(200);
@@ -297,8 +303,9 @@ describe('bank review', () => {
     const first = await start();
     const otherHeaders = await loginHeaders((await createUser()).id);
     const second = await start(undefined, uuidv7(), otherHeaders);
-    const firstReceipt = await upload(first.body.id as string).expect(201);
-    const secondReceipt = await upload(second.body.id as string, uuidv7(), png, 'image/png', otherHeaders).expect(201);
+    const receipt = uniquePdfReceipt();
+    const firstReceipt = await upload(first.body.id as string, uuidv7(), receipt, 'application/pdf').expect(201);
+    const secondReceipt = await upload(second.body.id as string, uuidv7(), receipt, 'application/pdf', otherHeaders).expect(201);
     const reference = `transfer-${uuidv7()}`;
     const results = await Promise.all([
       { purchase: first, receipt: firstReceipt, reference },
@@ -309,6 +316,9 @@ describe('bank review', () => {
     expect(results.find((result) => result.status === 409)!.body.code).toBe('PAYMENT_ALREADY_USED');
     const duplicates = await request(app).get(`/v1/admin/purchases/${first.body.id}`).set(adminHeaders).expect(200);
     expect(duplicates.body.hasDuplicateReceipt).toBe(true);
+    expect(duplicates.body.latestReceipt.duplicateOf).toEqual([
+      { purchaseId: second.body.id, receiptId: secondReceipt.body.purchase.latestReceipt.id },
+    ]);
   });
 
   it('rejects and revokes atomically, hides the revoked code, and queues one notification', async () => {
