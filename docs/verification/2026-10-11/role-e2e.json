@@ -1,0 +1,735 @@
+{
+  "runId": "870fb241",
+  "commit": "c485e0bc7ab47d746db44ab786fbfeb7e1aacc3d",
+  "startedAt": "2026-10-11T14:04:52.642Z",
+  "status": "passed",
+  "steps": [
+    {
+      "label": "Anonymous health",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-de3f-76f9-908f-b63dc5d66c04"
+    },
+    {
+      "label": "Anonymous catalog",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-de53-7539-ae84-9b92ab5fa873"
+    },
+    {
+      "label": "Anonymous profile denied",
+      "method": "GET",
+      "status": 401,
+      "requestId": "01a12b47-de60-7554-9cfc-ab091795ee9e"
+    },
+    {
+      "label": "Anonymous admin denied",
+      "method": "GET",
+      "status": 401,
+      "requestId": "01a12b47-de61-751e-be13-53e13f64f5db"
+    },
+    {
+      "label": "Missing Google client reported",
+      "method": "GET",
+      "status": 503,
+      "requestId": "01a12b47-de62-7541-b9ad-c7fbac3a1cfd"
+    },
+    {
+      "label": "Admin CSRF issued",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-de6b-7468-843c-5b26c9b27ec4"
+    },
+    {
+      "label": "Customer CSRF issued",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-de6d-72eb-a276-c587e4c4080d"
+    },
+    {
+      "label": "Other customer CSRF issued",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-de6f-70ff-926e-facf38af950f"
+    },
+    {
+      "label": "Admin profile role",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-de70-72ed-a82f-92c804395202"
+    },
+    {
+      "label": "New customer incomplete profile",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-de74-76ff-b9f6-57d10129346e"
+    },
+    {
+      "label": "Customer denied admin list",
+      "method": "GET",
+      "status": 403,
+      "requestId": "01a12b47-de75-76ce-a613-28e89ddc4135"
+    },
+    {
+      "label": "Customer denied admin SSE",
+      "method": "GET",
+      "status": 403,
+      "requestId": "01a12b47-de77-728d-bf56-bb83d28d4cbc"
+    },
+    {
+      "label": "Missing CSRF denied",
+      "method": "PATCH",
+      "status": 403,
+      "requestId": "01a12b47-de78-73f2-b87d-c8a391642587"
+    },
+    {
+      "label": "Forged CSRF denied",
+      "method": "PATCH",
+      "status": 403,
+      "requestId": "01a12b47-de7d-738f-bbed-0d39435d2da3"
+    },
+    {
+      "label": "Cross-origin write denied",
+      "method": "PATCH",
+      "status": 403,
+      "requestId": "01a12b47-de7e-7606-9006-2650da7fd8f6"
+    },
+    {
+      "label": "Customer completes profile",
+      "method": "PATCH",
+      "status": 200,
+      "requestId": "01a12b47-de7f-713d-a874-c157efc7775c"
+    },
+    {
+      "label": "Customer clears phone",
+      "method": "PATCH",
+      "status": 200,
+      "requestId": "01a12b47-de81-75d1-9d5a-dc59cb86a202"
+    },
+    {
+      "label": "Customer invalid profile rejected",
+      "method": "PATCH",
+      "status": 422,
+      "requestId": "01a12b47-de83-7541-bf1b-3581fc0abd73"
+    },
+    {
+      "label": "Admin live event stream opens",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "label": "Customer cannot create plans",
+      "method": "POST",
+      "status": 403,
+      "requestId": "01a12b47-de86-7357-8175-30c84a5b8dbe"
+    },
+    {
+      "label": "Admin creates plan",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-de8e-74f6-8ba4-25d5519d232a"
+    },
+    {
+      "label": "Duplicate plan title rejected",
+      "method": "POST",
+      "status": 409,
+      "requestId": "01a12b47-de96-709d-89f7-ac4a1428e1c0"
+    },
+    {
+      "label": "Customer sees new plan",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-de99-75e6-9c17-e2f46e86e34f"
+    },
+    {
+      "label": "Purchase requires idempotency key",
+      "method": "POST",
+      "status": 422,
+      "requestId": "01a12b47-dea1-730d-92e2-2df43a60e16d"
+    },
+    {
+      "label": "Customer starts purchase",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dea3-75b3-9091-6892b79b62f7"
+    },
+    {
+      "label": "Concurrent purchase retry",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dea3-75b3-9091-6d343683d4ef"
+    },
+    {
+      "label": "Changed keyed purchase input rejected",
+      "method": "POST",
+      "status": 409,
+      "requestId": "01a12b47-deb1-707b-9ec0-d90dffc8bf91"
+    },
+    {
+      "label": "Other customer cannot read purchase",
+      "method": "GET",
+      "status": 404,
+      "requestId": "01a12b47-deb4-76d1-8445-ea8a7b4d991f"
+    },
+    {
+      "label": "Unavailable storage produces safe retryable error",
+      "method": "POST",
+      "status": 503,
+      "requestId": "01a12b47-deb8-7395-9e3d-8480e88c4c53"
+    },
+    {
+      "label": "Failed upload leaves purchase unchanged",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-dec2-7718-9a3c-8e0f44a3a780"
+    },
+    {
+      "label": "Invalid receipt bytes rejected",
+      "method": "POST",
+      "status": 422,
+      "requestId": "01a12b47-df13-73ed-acb6-3db8d9111099"
+    },
+    {
+      "label": "Other customer cannot upload receipt",
+      "method": "POST",
+      "status": 404,
+      "requestId": "01a12b47-df15-7503-b03a-a4bddd2de8c5"
+    },
+    {
+      "label": "Customer uploads receipt through S3 HTTP",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-df18-7550-917f-cc6415bc9714"
+    },
+    {
+      "label": "Receipt retry replays one voucher",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-df2c-71cc-91c6-6eba1356f4eb"
+    },
+    {
+      "label": "Other customer cannot obtain receipt link",
+      "method": "GET",
+      "status": 404,
+      "requestId": "01a12b47-df2f-74e1-b793-da9205cc6145"
+    },
+    {
+      "label": "Customer obtains receipt download",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-df30-740a-94b2-78c7385233c9"
+    },
+    {
+      "label": "Stored receipt bytes round-trip",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "label": "Admin queues voucher resend",
+      "method": "POST",
+      "status": 202,
+      "requestId": "01a12b47-df34-72b2-aae5-f0479cb41e9d"
+    },
+    {
+      "label": "Voucher resend retry creates no duplicate",
+      "method": "POST",
+      "status": 202,
+      "requestId": "01a12b47-df39-71f1-a475-8c01cc77f002"
+    },
+    {
+      "label": "Customer replaces receipt",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-df3b-73c7-8dd0-dcc6f3ce03db"
+    },
+    {
+      "label": "Admin edits current plan price",
+      "method": "PATCH",
+      "status": 200,
+      "requestId": "01a12b47-df44-7396-b28d-71f78f2112cc"
+    },
+    {
+      "label": "Purchase retains frozen price",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-df47-70d4-beb0-3d3c986a5afd"
+    },
+    {
+      "label": "Customer cannot verify payment",
+      "method": "POST",
+      "status": 403,
+      "requestId": "01a12b47-df49-7544-ab1e-1ec42449beaa"
+    },
+    {
+      "label": "Stale receipt review rejected",
+      "method": "POST",
+      "status": 409,
+      "requestId": "01a12b47-df4b-7620-b63d-bf4c5eec0f7e"
+    },
+    {
+      "label": "Wrong bank amount rejected",
+      "method": "POST",
+      "status": 409,
+      "requestId": "01a12b47-df4e-7260-b7ad-66e525d2c69e"
+    },
+    {
+      "label": "Admin sees pending purchase",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-df51-77fd-ba65-492043c4fcb5"
+    },
+    {
+      "label": "Closed-day check-in preview",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-df6c-729c-b644-1ff85c6363b9"
+    },
+    {
+      "label": "Closed-day activation denied",
+      "method": "POST",
+      "status": 409,
+      "requestId": "01a12b47-df71-73f8-840f-92a7a358cda1"
+    },
+    {
+      "label": "Closed-day denial preserves pending payment",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-df75-70e7-866b-23b47b28d5bd"
+    },
+    {
+      "label": "Admin verifies saved bank evidence",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-df77-7467-a2d9-51bae6b1a04f"
+    },
+    {
+      "label": "Bank verification retry replays",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-df7e-7294-b57e-edbeca4361d6"
+    },
+    {
+      "label": "Isolated open-day schedule",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-df80-7327-9887-f9d4251f803b"
+    },
+    {
+      "label": "Open-day check-in preview",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-df81-737f-b10c-bd1594b3482b"
+    },
+    {
+      "label": "Customer cannot activate access",
+      "method": "POST",
+      "status": 403,
+      "requestId": "01a12b47-df85-7554-85cb-92d2542be703"
+    },
+    {
+      "label": "Admin activates and records first attendance",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-df86-732a-b432-9e4717af8cdc"
+    },
+    {
+      "label": "Customer sees active access",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-df90-736e-9b94-f949e355c388"
+    },
+    {
+      "label": "Activation retry preserves one session",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-df92-7205-ab4b-6cad3ba8d0af"
+    },
+    {
+      "label": "New-key activation returns existing attendance",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-df94-7757-8697-ec4b9f06cc2c"
+    },
+    {
+      "label": "Same-day arrival does not duplicate attendance",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-df98-7332-aed4-8de84737872e"
+    },
+    {
+      "label": "Other customer has no active access",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-df9d-7349-bebd-5371669e0fc1"
+    },
+    {
+      "label": "Admin lists today attendance",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-df9e-70c5-8493-5d0a773f0354"
+    },
+    {
+      "label": "Customer starts another purchase",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dfa1-72ab-a141-60da62e4e6c5"
+    },
+    {
+      "label": "Customer submits another receipt",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dfa4-73f5-a97a-387eb515838d"
+    },
+    {
+      "label": "Second active session prevented",
+      "method": "POST",
+      "status": 409,
+      "requestId": "01a12b47-dfab-7733-a2ea-e61830fc7d9a"
+    },
+    {
+      "label": "Admin rejects another purchase",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-dfad-76da-9330-be48aeb0e4ec"
+    },
+    {
+      "label": "Other customer starts own purchase",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dfb4-73f9-842c-9d32e834744d"
+    },
+    {
+      "label": "Duplicate receipt remains review evidence",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dfb7-7535-a8d0-0dbcc77fce70"
+    },
+    {
+      "label": "Admin sees duplicate receipt evidence",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-dfbd-700f-9884-88e44cd678a6"
+    },
+    {
+      "label": "Bank transfer cannot fund two purchases",
+      "method": "POST",
+      "status": 409,
+      "requestId": "01a12b47-dfc0-769f-907f-90235278f48b"
+    },
+    {
+      "label": "Admin revokes unused voucher",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-dfc3-7122-b721-a20b888e99b9"
+    },
+    {
+      "label": "Customer sees cancelled purchase",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-dfc9-7071-8d17-375538fb563e"
+    },
+    {
+      "label": "Admin ends access",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-dfcb-7205-806c-717de56bbf3f"
+    },
+    {
+      "label": "Termination retry preserves history",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-dfd0-75fa-b39d-2256c7745aff"
+    },
+    {
+      "label": "Customer active access clears",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-dfd1-7343-87c7-f4f38dd42a96"
+    },
+    {
+      "label": "Customer retains terminated history",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-dfd3-718a-af6b-0aebb660711a"
+    },
+    {
+      "label": "Admin retains payment and attendance history",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-dfd4-7597-a900-79e82793e399"
+    },
+    {
+      "label": "SINGLE_DAY: admin creates plan",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dfd7-70f5-9bc7-4ee7d2d8c035"
+    },
+    {
+      "label": "SINGLE_DAY: customer buys plan",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dfd8-71bc-b280-c8133c6915de"
+    },
+    {
+      "label": "SINGLE_DAY: customer submits receipt",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dfdb-75be-aa3d-69cfcfe8cf76"
+    },
+    {
+      "label": "SINGLE_DAY: admin previews activation",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-dfe1-721f-9c59-484fe710c8ee"
+    },
+    {
+      "label": "SINGLE_DAY: admin activates plan",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dfe4-75ff-8570-d4b041b222bd"
+    },
+    {
+      "label": "SINGLE_DAY: repeat arrival preserves attendance",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-dfe9-7699-9b1a-9f8a73d92cb3"
+    },
+    {
+      "label": "SINGLE_DAY: customer reads active access",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-dfeb-70f1-96a3-9a1f18c674d4"
+    },
+    {
+      "label": "SINGLE_DAY: admin terminates plan",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-dfec-7321-a667-d59489263457"
+    },
+    {
+      "label": "SINGLE_DAY: customer access ends",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-dff1-730d-971b-51a006ffbbe3"
+    },
+    {
+      "label": "ATTENDANCE_DAYS: admin creates plan",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dff2-70bd-a7d3-352e129112f8"
+    },
+    {
+      "label": "ATTENDANCE_DAYS: customer buys plan",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dff4-764a-b15f-bcb3a2a1941e"
+    },
+    {
+      "label": "ATTENDANCE_DAYS: customer submits receipt",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-dff7-76f6-8e2b-f015e646fccd"
+    },
+    {
+      "label": "ATTENDANCE_DAYS: admin previews activation",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-dffe-7492-8153-1f53ee717f75"
+    },
+    {
+      "label": "ATTENDANCE_DAYS: admin activates plan",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-e002-7741-b605-aab3458c0b6d"
+    },
+    {
+      "label": "ATTENDANCE_DAYS: repeat arrival preserves attendance",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-e009-723d-b9f5-3f33989aab6d"
+    },
+    {
+      "label": "ATTENDANCE_DAYS: customer reads active access",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-e00c-70af-b829-301b4af89fb5"
+    },
+    {
+      "label": "ATTENDANCE_DAYS: admin terminates plan",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-e00d-7291-ac4d-0746685a418f"
+    },
+    {
+      "label": "ATTENDANCE_DAYS: customer access ends",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-e012-7156-ada2-18d98b907678"
+    },
+    {
+      "label": "Committed role changes arrive through SSE without voucher secrets",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "label": "Admin changes after SSE reconnect",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-e67c-70a7-a02f-f4f8fbd92bd5"
+    },
+    {
+      "label": "Last-Event-ID reconnect receives new committed changes",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "label": "Admin cannot suspend protected admin identity",
+      "method": "POST",
+      "status": 403,
+      "requestId": "01a12b47-ee7f-72e4-bb9b-4a3fa6ef1fcd"
+    },
+    {
+      "label": "Customer suspension",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-ee83-75ff-b3f8-3d8a58e67c56"
+    },
+    {
+      "label": "Suspension revokes existing login",
+      "method": "GET",
+      "status": 401,
+      "requestId": "01a12b47-ee8a-7727-b1fa-fcb8fb15268b"
+    },
+    {
+      "label": "Suspended account denied even with fixture session",
+      "method": "GET",
+      "status": 403,
+      "requestId": "01a12b47-ee8b-73b5-9abc-11645943b619"
+    },
+    {
+      "label": "Suspended account cannot obtain CSRF",
+      "method": "GET",
+      "status": 403,
+      "requestId": "01a12b47-ee8c-711b-b615-a2d1704e5d9a"
+    },
+    {
+      "label": "Customer reactivation",
+      "method": "POST",
+      "status": 200,
+      "requestId": "01a12b47-ee8d-746c-9a3f-5d205ba8d5ce"
+    },
+    {
+      "label": "Reactivation does not restore revoked login",
+      "method": "GET",
+      "status": 401,
+      "requestId": "01a12b47-ee90-71ac-a311-e8b95374d543"
+    },
+    {
+      "label": "Fresh fixture session after reactivation",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-ee92-7677-8304-a9a385096a5f"
+    },
+    {
+      "label": "Reactivated customer profile",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-ee93-7755-803a-7269cc049466"
+    },
+    {
+      "label": "Admin creates customer without email",
+      "method": "POST",
+      "status": 201,
+      "requestId": "01a12b47-ee94-77e2-b237-0a345477b87a"
+    },
+    {
+      "label": "Admin cannot mutate customer role",
+      "method": "PATCH",
+      "status": 422,
+      "requestId": "01a12b47-ee97-7190-95c4-0aca6eab2064"
+    },
+    {
+      "label": "Admin queues customer invitation",
+      "method": "POST",
+      "status": 202,
+      "requestId": "01a12b47-ee99-74e7-93a3-5ea8488fcfba"
+    },
+    {
+      "label": "Invitation retry queues once",
+      "method": "POST",
+      "status": 202,
+      "requestId": "01a12b47-ee9d-74f6-8154-20a74747a627"
+    },
+    {
+      "label": "Cron defers unconfigured email provider",
+      "method": "GET",
+      "status": 200,
+      "requestId": "01a12b47-eea1-7425-bfce-e66c976723e4"
+    },
+    {
+      "label": "Database audit: no duplicate purchases/receipts or voucher plaintext in journals",
+      "method": "DB",
+      "status": 200
+    },
+    {
+      "label": "Customer logout",
+      "method": "POST",
+      "status": 204,
+      "requestId": "01a12b47-eeab-714a-897a-712a71680052"
+    },
+    {
+      "label": "Logged-out customer denied",
+      "method": "GET",
+      "status": 401,
+      "requestId": "01a12b47-eead-73cc-a1ef-fab87a00c6b8"
+    },
+    {
+      "label": "Admin logout",
+      "method": "POST",
+      "status": 204,
+      "requestId": "01a12b47-eeae-77ed-bd2a-2d8b97e68348"
+    },
+    {
+      "label": "Logged-out admin denied",
+      "method": "GET",
+      "status": 401,
+      "requestId": "01a12b47-eeaf-7367-ae9a-0c5b8146f48d"
+    }
+  ],
+  "boundaries": {
+    "login": "Fixture sessions; real Google credentials are absent.",
+    "storage": "S3rver 3.7.1 over HTTP with filesystem bytes; it does not verify SigV4 signatures.",
+    "email": "Real provider key is absent; assert queued jobs and deferred delivery.",
+    "payment": "Example local bank settings; staff-supplied evidence, no live bank verification.",
+    "schedule": "Closed-day and open-day date overrides in this process only."
+  },
+  "instance": {
+    "database": "megatron_role_e2e_4c820f8a",
+    "url": "http://127.0.0.1:53215",
+    "storageEndpoint": "http://127.0.0.1:53216"
+  },
+  "sseEvents": [
+    "PLAN_CREATED",
+    "PURCHASE_SUBMITTED",
+    "VOUCHER_RESENT",
+    "RECEIPT_REPLACED",
+    "PLAN_UPDATED",
+    "PURCHASE_VERIFIED",
+    "SESSION_STARTED",
+    "CHECK_IN_RECORDED",
+    "PURCHASE_REJECTED",
+    "VOUCHER_REVOKED",
+    "SESSION_TERMINATED"
+  ],
+  "summary": {
+    "checks": 116,
+    "queuedNotifications": 12,
+    "auditActions": 21,
+    "planJourneys": [
+      "HOURLY",
+      "SINGLE_DAY",
+      "ATTENDANCE_DAYS"
+    ]
+  },
+  "finishedAt": "2026-10-11T14:04:56.883Z"
+}

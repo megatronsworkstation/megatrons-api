@@ -1,6 +1,6 @@
 # Admin operations and customer invitations
 
-These handlers, migration and regression tests are prepared in source. `npm run typecheck` passes locally. No local app, build, lint, test suite, migration or live provider flow has been run. Notification jobs are queued; delivery and cron are prepared in [jobs](jobs.md), with runtime/provider verification deferred. The committed OpenAPI document is regenerated and passes `npm run openapi:check`.
+These handlers, migration and regression tests are prepared in source. `npm run typecheck` passes locally. Local app execution, build, lint, regression tests and migrations passed; see [verification](api-integration.md#handoff-and-release-status). Customer lifecycle, permissions, invitations and local cron passed the [role workflow checks](verification/2026-10-11/roles.md). Notification jobs were queued; live delivery remains unverified. The committed OpenAPI document is regenerated and passes `npm run openapi:check`.
 
 Admin dashboard subscribers use `GET /v1/admin/events`; the [SSE contract](live-updates.md) documents authentication, every named event and payload, refetch targets, replay retention and revoked access. The [frontend handoff](api-integration.md) indexes the complete set of backend integration guides.
 
@@ -48,12 +48,12 @@ The frontend claim contract is:
 
 The token alone does not sign anyone in. A matching email without this invitation cannot claim an existing account through ordinary public sign-in. A subject already owned by another account is never transferred, and a profile promoted to ADMIN cannot be claimed by an invitation. Callback failures consume that OAuth state; start a new authorization URL with a still-valid invitation. A replacement invitation or suspension invalidates an already started claim. Concurrent claim callbacks have one winner.
 
-Migration `0006_customer_invitations` adds the invitation table and OAuth-state reference. It is prepared but unapplied. The invitation delivery template is prepared with a fragment link; the frontend team implements its claim page against the contract above. This backend repository does not implement that page.
+Migration `0006_customer_invitations` adds the invitation table and OAuth-state reference. It was applied to the disposable verification databases and the dedicated local development database; deployment database migration is still required. The invitation delivery template is prepared with a fragment link; the frontend team implements its claim page against the contract above. This backend repository does not implement that page.
 
 ## Voucher resend and delivery boundary
 
 `POST /v1/admin/vouchers/:id/resend` requires an idempotency key and queues `VOUCHER_RESENT` for an active customer with an unused voucher and pending/verified purchase. It preserves the code, records the action and emits an admin event. Different logical resend requests use different keys; repeating one key queues one job. Redeemed/revoked vouchers or inactive recipients are rejected.
 
-The prepared [delivery worker](jobs.md) resolves referenced records again under locks, decrypts only while rendering and skips obsolete jobs. Invitation cleanup preserves OAuth-state foreign keys. Provider acceptance and actual inbox delivery remain distinct, and the worker is unrun.
+The prepared [delivery worker](jobs.md) resolves referenced records again under locks, decrypts only while rendering and skips obsolete jobs. Invitation cleanup preserves OAuth-state foreign keys. Provider acceptance and actual inbox delivery remain distinct. The worker passed mocked regression coverage; the role HTTP run confirmed queued jobs remain pending when provider credentials are absent.
 
-Regression coverage in `tests/admin.test.ts` and `tests/invitations.test.ts` covers transaction rollback, protected admin identities, replay, login revocation, nullable/microsecond/Unicode cursors, date/search filters, stale-session classification, duplicate evidence, resend jobs, invitation browser binding, Google email proof, replacement/expiry/suspension and concurrent claim. These tests have not been executed.
+Regression coverage in `tests/admin.test.ts` and `tests/invitations.test.ts` covers transaction rollback, protected admin identities, replay, login revocation, nullable/microsecond/Unicode cursors, date/search filters, stale-session classification, duplicate evidence, resend jobs, invitation browser binding, Google email proof, replacement/expiry/suspension and concurrent claim. These tests passed within the 193-test regression suite; their Google provider flows use test doubles.

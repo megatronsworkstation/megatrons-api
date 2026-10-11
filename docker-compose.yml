@@ -6,13 +6,17 @@ services:
       POSTGRES_PASSWORD: megatron
       POSTGRES_DB: megatron
     ports: ['5433:5432']
-    volumes: ['pgdata:/var/lib/postgresql/data']
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U megatron']
       interval: 2s
       retries: 20
-  # S3-compatible stand-in for Supabase Storage / R2
+  # Receipt uploads need S3-compatible storage; server startup does not.
+  # Start local storage explicitly with `docker compose --profile storage up -d`.
   minio:
+    profiles: ['storage']
     image: coollabsio/minio:latest
     command: server /data --console-address ':9001'
     environment:

@@ -1,0 +1,15 @@
+{
+  "validation": "passed",
+  "expectedChecks": 116,
+  "reportChecks": 116,
+  "executedPassLines": 116,
+  "codeRevision": "c485e0bc7ab47d746db44ab786fbfeb7e1aacc3d",
+  "node": "v26.8.2",
+  "artifacts": {
+    "scripts/e2e-roles.mjs": "2ba276475c4170309953173565b43a92fa48b2b39b038f710a9f007749877cc4",
+    "scripts/e2e-storage.cjs": "619be85f3e7126c30e4c5340a2f450f1f5eb3fff1e9697bd42fa0d5d86617d4a",
+    "docs/verification/2026-10-11/role-e2e.json": "0fcf00496ca6945ccdd16bb48991f7f42f4b83963dae034b6e526d5e66c250d3",
+    "docs/verification/2026-10-11/role-e2e-output.txt": "7402b8b31361cb4ccd99e66027ee3029e8e34db99903f9838a263afa18b69f3a",
+    "docs/verification/2026-10-11/roles.md": "f4f9c05168dff71f6edffdbaa41d820cfdbdac6967386cd5cb233a74a6cd6eed"
+  }
+}

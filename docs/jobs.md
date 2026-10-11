@@ -1,6 +1,6 @@
 # Notification delivery and cron
 
-The worker, templates, cron handler, multipart receipt journal, migration `0007_notification_delivery` and regression tests are prepared in source. `npm run typecheck` passes locally. No local app, build, lint, test suite, migration or live provider flow has run. The committed OpenAPI document is regenerated and passes `npm run openapi:check`. This work does not prove deployment, mailbox delivery or compatibility with a configured provider.
+The worker, templates, cron handler, multipart receipt journal, migration `0007_notification_delivery` and regression tests are prepared in source. `npm run typecheck` passes locally. Local app execution, build, lint, regression tests and migrations passed; see [verification](api-integration.md#handoff-and-release-status). The [role workflow run](verification/2026-10-11/roles.md) confirmed queued notifications and deferred delivery without credentials. The committed OpenAPI document is regenerated and passes `npm run openapi:check`. This work does not prove deployment, mailbox delivery or compatibility with a configured provider.
 
 ## Outbox delivery
 
@@ -49,4 +49,4 @@ This journal covers uploads made by this implementation. Objects orphaned before
 
 ## Prepared coverage
 
-`tests/plunk.test.ts`, `tests/notifications.test.ts`, `tests/maintenance.test.ts` and the updated purchase/HTTP suites cover mocked provider acceptance/conflicts/errors, safe errors, retry timing/window, concurrent claims, lease recovery, recipient/record validity, escaped WAT templates, transaction rollback, expiry boundaries, FK cleanup order, receipt preservation and cleanup recovery. They are authored and unrun. All provider and storage sends in those new regression flows are mocked or explicitly deferred.
+`tests/plunk.test.ts`, `tests/notifications.test.ts`, `tests/maintenance.test.ts` and the updated purchase/HTTP suites cover mocked provider acceptance/conflicts/errors, safe errors, retry timing/window, concurrent claims, lease recovery, recipient/record validity, escaped WAT templates, transaction rollback, expiry boundaries, FK cleanup order, receipt preservation and cleanup recovery. They passed within the 193-test regression suite. All provider and storage sends in those new regression flows are mocked or explicitly deferred.

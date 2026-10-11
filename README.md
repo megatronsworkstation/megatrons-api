@@ -17,7 +17,13 @@ Plan purchase, voucher and check-in API: Express 5, TypeScript, Drizzle ORM, Pos
 
 ## Local setup
 
-Requires Node 22+ and Postgres 16+ (local install, or `docker compose up -d postgres`).
+Full step-by-step guide with troubleshooting: **[docs/SETUP.md](docs/SETUP.md)**.
+
+Short version (needs Node 22.14+ and Postgres 16+ with a `megatron`/`megatron` user, or `docker compose up -d postgres`):
+
+Docker exposes Postgres on **5433**. After copying `.env.example`, set both
+`DATABASE_URL` and `DATABASE_DIRECT_URL` to
+`postgres://megatron:megatron@localhost:5433/megatron` before migrating.
 
 ```bash
 npm install
@@ -30,6 +36,9 @@ npm run dev                   # http://localhost:4000/docs
 `npm run db:seed` provisions the four plan types with empty perks alongside admin setup. Both seed modes preserve existing type settings; sample perks are only inserted for types that do not exist yet.
 
 Tests use a separate database (`TEST_DATABASE_URL`, default `postgres://megatron:megatron@localhost:5432/megatron_test`), which is reset from migrations on every run:
+
+For Docker, export `TEST_DATABASE_URL=postgres://megatron:megatron@localhost:5433/megatron_test`
+in your shell first.
 
 ```bash
 npm test

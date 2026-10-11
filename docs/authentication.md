@@ -60,6 +60,6 @@ For an existing unlinked admin, also set `BOOTSTRAP_ADMIN_GOOGLE_SUB` to a Googl
 
 ## Current implementation state
 
-Source changes, migrations `0005_oauth_browser_binding`, `0006_customer_invitations` and `0007_notification_delivery`, and regression tests are prepared. `npm run typecheck` passes locally. No app, migrations, build, lint, tests or live Google flow have been executed for this change. The committed `openapi.json` is regenerated from route definitions and passes `npm run openapi:check`.
+Source changes, migrations `0005_oauth_browser_binding`, `0006_customer_invitations` and `0007_notification_delivery`, and regression tests are prepared. `npm run typecheck` passes locally. Local migrations, build, lint and all 193 regression tests passed; see [verification](api-integration.md#handoff-and-release-status). The real Google sign-in flow remains unverified because client credentials are absent. The committed `openapi.json` is regenerated from route definitions and passes `npm run openapi:check`.
 
-Dependencies are installed from the lockfile; typecheck and OpenAPI drift checks pass. The next verification pass should run the remaining checks and test suite against the disposable test database, then verify Google sign-in with the configured client. Apply the migration before deploying schema-dependent code. Expired OAuth-state and rate-limit cleanup belongs to the jobs milestone.
+Dependencies are installed from the lockfile; typecheck and OpenAPI drift checks pass. The next provider verification must exercise Google sign-in with a configured client. Apply the migrations to the target database before deploying schema-dependent code. Expired OAuth-state and rate-limit cleanup is implemented by the [maintenance worker](jobs.md).
