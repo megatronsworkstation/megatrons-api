@@ -39,15 +39,6 @@ const EnvSchema = z.object({
   PLUNK_API_KEY: z.string().optional(),
   PLUNK_API_URL: z.string().url().default('https://next-api.useplunk.com'),
 
-  S3_ENDPOINT: z.string().url().optional(),
-  S3_REGION: z.string().default('auto'),
-  S3_BUCKET: z.string().optional(),
-  S3_ACCESS_KEY_ID: z.string().optional(),
-  S3_SECRET_ACCESS_KEY: z.string().optional(),
-  S3_FORCE_PATH_STYLE: z
-    .enum(['true', 'false'])
-    .default('true')
-    .transform((v) => v === 'true'),
 
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),

@@ -58,7 +58,6 @@ export const Purchase = z
     currency: Currency,
     paymentInstructions: PaymentInstructions,
     latestReceipt: ReceiptMeta.nullable(),
-    voucher: VoucherSummary.nullable(),
     submittedAt: Timestamp.nullable(),
     reviewedAt: Timestamp.nullable(),
     rejectionReason: z
@@ -76,6 +75,24 @@ export const PurchaseDetail = Purchase.extend({
 }).meta({ id: 'PurchaseDetail' });
 
 export const StartPurchaseBody = z.object({ planId: Id });
+
+export const CheckoutBody = z.object({
+  items: z
+    .array(
+      z.object({
+        planId: Id,
+        quantity: z.number().int().positive().default(1),
+      }),
+    )
+    .min(1),
+});
+
+export const CheckoutResult = z.object({
+  paymentReference: z.string(),
+  totalAmountKobo: Kobo,
+  paymentInstructions: PaymentInstructions,
+  purchases: z.array(PurchaseDetail),
+});
 
 export const CreateUploadUrlBody = z.object({
   filename: z.string().trim().min(1).max(200),
@@ -95,20 +112,8 @@ export const UploadUrl = z
   })
   .meta({ id: 'UploadUrl' });
 
-export const SubmitReceiptBody = z.object({ uploadId: Id });
 
-export const VoucherIssued = z
-  .object({
-    purchase: PurchaseDetail,
-    voucher: VoucherSummary.extend({ code: z.string() }),
-    isFirstReceipt: z.boolean(),
-    message: z
-      .string()
-      .meta({
-        example: 'Your voucher has been issued. Payment will be verified when you check in.',
-      }),
-  })
-  .meta({ id: 'ReceiptSubmitted' });
+
 
 export const ListMyPurchasesQuery = PageQuery.extend({
   status: PurchaseStatus.optional(),
@@ -132,6 +137,7 @@ export const AdminPurchase = Purchase.extend({
   paymentReference: z.string(),
   latestReceipt: AdminReceiptMeta.nullable(),
   hasDuplicateReceipt: z.boolean(),
+  receiptImageUrl: z.string().nullable().optional(),
 }).meta({ id: 'AdminPurchase' });
 
 export const PurchaseReview = z
@@ -169,14 +175,17 @@ export const AdminListPurchasesQuery = PageQuery.extend({
 });
 
 export const RejectPurchaseBody = z.object({
-  reviewedReceiptId: Id.meta({
+  reviewedReceiptId: Id.optional().meta({
     description: 'Receipt version the admin looked at; must still be the latest',
   }),
-  reason: Reason.meta({ description: 'Shown to the customer' }),
+  reason: Reason.optional().meta({ description: 'Shown to the customer' }),
 });
 
 export const VerifyPurchaseBody = z.object({
-  reviewedReceiptId: Id.meta({
+  reviewedReceiptId: Id.optional().meta({
     description: 'Receipt version the admin looked at; must still be the latest',
   }),
+  verifiedPaymentReference: z.string().optional(),
 });
+
+export const SubmitReceiptBody = z.object({ uploadId: Id });

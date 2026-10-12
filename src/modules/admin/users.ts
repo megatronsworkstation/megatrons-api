@@ -71,6 +71,60 @@ export function registerAdminUserRoutes(api: ApiRouter) {
     auth: 'admin',
     query: ListUsersQuery,
     response: { status: 200, description: 'Users', schema: page(AdminUser) },
+    handler: async (ctx) => {
+      const { getDb } = await import('../../db/client.js');
+      const db = getDb();
+      const { users } = await import('../../db/schema/users.js');
+      const { usageSessions } = await import('../../db/schema/sessions.js');
+      const { eq, or, ilike, desc } = await import('drizzle-orm');
+
+      const search = ctx.query?.search;
+      let whereClause: any = undefined;
+      if (search) {
+        whereClause = or(
+          ilike(users.name, `%${search}%`),
+          ilike(users.email, `%${search}%`),
+          ilike(users.phone, `%${search}%`)
+        );
+      }
+
+      const limit = ctx.query?.limit || 50;
+      const rows = await db
+        .select()
+        .from(users)
+        .where(whereClause)
+        .orderBy(desc(users.createdAt))
+        .limit(limit + 1);
+
+      const activeSessions = await db
+        .select({ userId: usageSessions.userId })
+        .from(usageSessions)
+        .where(eq(usageSessions.status, 'ACTIVE'));
+      const activeUserIds = new Set(activeSessions.map((s) => s.userId));
+
+      const items = rows.map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        emailVerifiedAt: u.emailVerifiedAt?.toISOString() ?? null,
+        phone: u.phone,
+        role: u.type,
+        status: u.status,
+        suspendedAt: u.suspendedAt?.toISOString() ?? null,
+        suspensionReason: u.suspensionReason ?? null,
+        deactivatedAt: u.deactivatedAt?.toISOString() ?? null,
+        lastPurchaseAt: u.lastPurchaseAt?.toISOString() ?? null,
+        lastVerifiedPurchaseAt: u.lastVerifiedPurchaseAt?.toISOString() ?? null,
+        hasActiveSession: activeUserIds.has(u.id),
+        pendingEmailChange: null,
+        createdAt: u.createdAt.toISOString(),
+      }));
+
+      return {
+        items,
+        nextCursor: null,
+      } as any;
+    },
   });
 
   api.route({

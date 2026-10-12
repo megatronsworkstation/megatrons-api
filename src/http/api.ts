@@ -13,7 +13,6 @@ import {
 } from '../modules/purchases/routes.js';
 import { registerAdminSessionRoutes, registerSessionRoutes } from '../modules/sessions/routes.js';
 import { registerSystemRoutes } from '../modules/system/routes.js';
-import { registerAdminVoucherRoutes, registerVoucherRoutes } from '../modules/vouchers/routes.js';
 
 export const API_PREFIX = '/v1';
 
@@ -28,7 +27,6 @@ export function buildApi() {
   registerMeRoutes(api);
   registerCatalogRoutes(api);
   registerPurchaseRoutes(api);
-  registerVoucherRoutes(api);
   registerSessionRoutes(api);
 
   const adminApi = new ApiRouter(admin, `${API_PREFIX}/admin`);
@@ -36,7 +34,6 @@ export function buildApi() {
   registerAdminCatalogRoutes(adminApi);
   registerAdminPurchaseRoutes(adminApi);
   registerAdminSessionRoutes(adminApi);
-  registerAdminVoucherRoutes(adminApi);
   registerAdminConfigRoutes(adminApi);
   registerAdminEventRoutes(adminApi);
 
@@ -48,7 +45,7 @@ export function buildApi() {
       title: 'Megatron API',
       version: '1.0.0',
       description: [
-        'Plan purchase, voucher and check-in system (v1 specification, 1 Oct 2026).',
+        'Plan purchase and check-in system (v1 specification, 1 Oct 2026).',
         '- **Auth:** HTTP-only session cookie. Writes from browsers must send an allowed `Origin`.',
         '- **Times:** timestamps are UTC ISO 8601; business dates (`YYYY-MM-DD`) and date filters are WAT (UTC+1). Date ranges are inclusive.',
         '- **Money:** integer kobo, NGN.',
@@ -64,7 +61,6 @@ export function buildApi() {
       { name: 'Profile' },
       { name: 'Plans' },
       { name: 'Purchases' },
-      { name: 'Vouchers' },
       { name: 'Sessions' },
       { name: 'Admin · Customers' },
       { name: 'Admin · Plans & perks' },

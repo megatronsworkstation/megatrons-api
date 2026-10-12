@@ -11,15 +11,5 @@ services:
       test: ['CMD-SHELL', 'pg_isready -U megatron']
       interval: 2s
       retries: 20
-  # S3-compatible stand-in for Supabase Storage / R2
-  minio:
-    image: coollabsio/minio:latest
-    command: server /data --console-address ':9001'
-    environment:
-      MINIO_ROOT_USER: megatron
-      MINIO_ROOT_PASSWORD: megatron-secret
-    ports: ['9000:9000', '9001:9001']
-    volumes: ['miniodata:/data']
 volumes:
   pgdata:
-  miniodata:
