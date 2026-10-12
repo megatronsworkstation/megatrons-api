@@ -12,7 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, tsz, updatedAt } from './_shared.js';
 import { usageSessionStatus } from './enums.js';
-import { purchaseSessions, vouchers } from './purchases.js';
+import { purchaseSessions } from './purchases.js';
 import { users } from './users.js';
 import type { PlanSnapshot } from '../../types/snapshots.js';
 
@@ -24,9 +24,6 @@ export const usageSessions = pgTable(
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
-    voucherId: uuid('voucher_id')
-      .notNull()
-      .references(() => vouchers.id),
     purchaseSessionId: uuid('purchase_session_id')
       .notNull()
       .references(() => purchaseSessions.id),
@@ -51,7 +48,7 @@ export const usageSessions = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex('usage_sessions_voucher_uq').on(t.voucherId),
+    uniqueIndex('usage_sessions_purchase_uq').on(t.purchaseSessionId),
     // §10.1 — one ACTIVE session per user. Stale ACTIVE rows past their deadline must be
     // marked EXPIRED inside the activation transaction before inserting a new one.
     uniqueIndex('usage_sessions_one_active_per_user_uq')

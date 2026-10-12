@@ -17,7 +17,7 @@ export async function loadAuth(req: Request, _res: Response, next: NextFunction)
   if (req.cookies?.['megatron_staff_token'] === 'mock_token_123' && env.NODE_ENV !== 'production') {
     req.auth = {
       user: {
-        id: 'usr_mock_dev_001',
+        id: '00000000-0000-4000-a000-000000000001',
         email: 'staff@megatronsworkstation.com',
         emailNormalized: 'staff@megatronsworkstation.com',
         name: 'Joseph Taiwo',

@@ -12,7 +12,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, tsz, updatedAt } from './_shared.js';
-import { purchaseStatus, voucherStatus } from './enums.js';
+import { purchaseStatus } from './enums.js';
 import { plans } from './catalog.js';
 import { users } from './users.js';
 import type { PaymentInstructionSnapshot, PlanSnapshot } from '../../types/snapshots.js';
@@ -54,11 +54,11 @@ export const purchaseSessions = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex('purchase_sessions_payment_reference_uq').on(t.paymentReference),
-    // §10.1 — one incoming bank transfer supports at most one approved purchase.
-    uniqueIndex('purchase_sessions_verified_payment_uq')
-      .on(t.verifiedPaymentDestinationId, t.verifiedPaymentReference)
-      .where(sql`${t.verifiedPaymentReference} is not null`),
+    index('purchase_sessions_payment_reference_idx').on(t.paymentReference),
+    index('purchase_sessions_verified_payment_idx').on(
+      t.verifiedPaymentDestinationId,
+      t.verifiedPaymentReference,
+    ),
     index('purchase_sessions_user_idx').on(t.userId, t.createdAt, t.id),
     index('purchase_sessions_status_idx').on(t.status, t.submittedAt, t.id),
     check('purchase_sessions_amount_positive', sql`${t.expectedAmountKobo} > 0`),
@@ -71,7 +71,6 @@ export const purchaseReceipts = pgTable(
   {
     id: id(),
     purchaseSessionId: uuid('purchase_session_id')
-      .notNull()
       .references((): AnyPgColumn => purchaseSessions.id),
     version: integer('version').notNull(),
     storageKey: text('storage_key').notNull(),
@@ -86,7 +85,7 @@ export const purchaseReceipts = pgTable(
     uploadedAt: tsz('uploaded_at').notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('purchase_receipts_version_uq').on(t.purchaseSessionId, t.version),
+    index('purchase_receipts_version_idx').on(t.purchaseSessionId, t.version),
     index('purchase_receipts_checksum_idx').on(t.checksum),
   ],
 );
@@ -120,34 +119,3 @@ export const receiptUploads = pgTable(
   ],
 );
 
-/** §5.9 — one voucher per purchase; no expiry field by design. */
-export const vouchers = pgTable(
-  'vouchers',
-  {
-    id: id(),
-    purchaseSessionId: uuid('purchase_session_id')
-      .notNull()
-      .references(() => purchaseSessions.id),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id),
-    /** Keyed hash of the normalized code, used for lookup. */
-    codeHash: text('code_hash').notNull(),
-    /** AES-256-GCM ciphertext for authorized display and resending. */
-    encryptedCode: text('encrypted_code').notNull(),
-    /** Last 4 characters, safe for lists and logs. */
-    codeHint: text('code_hint').notNull(),
-    status: voucherStatus('status').notNull().default('UNUSED'),
-    issuedAt: tsz('issued_at').notNull().defaultNow(),
-    redeemedAt: tsz('redeemed_at'),
-    revokedAt: tsz('revoked_at'),
-    revokedBy: uuid('revoked_by').references(() => users.id),
-    revocationReason: text('revocation_reason'),
-  },
-  (t) => [
-    uniqueIndex('vouchers_purchase_uq').on(t.purchaseSessionId),
-    uniqueIndex('vouchers_code_hash_uq').on(t.codeHash),
-    index('vouchers_user_idx').on(t.userId, t.issuedAt, t.id),
-    index('vouchers_status_idx').on(t.status, t.issuedAt, t.id),
-  ],
-);

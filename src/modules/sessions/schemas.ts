@@ -11,7 +11,7 @@ import {
   Timestamp,
   UserRef,
 } from '../../http/schemas.js';
-import { AdminPurchaseDetail, AdminReceiptMeta, VoucherSummary } from '../purchases/schemas.js';
+import { AdminPurchaseDetail, AdminReceiptMeta } from '../purchases/schemas.js';
 
 export const SessionKind = z
   .enum(['HOURLY', 'SINGLE_DAY', 'ATTENDANCE_DAYS', 'CONSECUTIVE_DAYS'])
@@ -54,7 +54,7 @@ export const UsageSession = z
         'Computed from deadlines at serverNow; may be EXPIRED before the stored status updates (§3.5)',
     }),
     plan: PlanSnapshotSchema,
-    voucherId: Id,
+    planSnapshot: PlanSnapshotSchema.optional(),
     purchaseId: Id,
     startedAt: Timestamp,
     startBusinessDate: BusinessDate,
@@ -74,9 +74,7 @@ export const ActiveSessionResponse = z
     serverNow: Timestamp,
     session: UsageSession.nullable(),
     todayCheckIn: CheckIn.nullable(),
-    unusedVoucherCount: z
-      .int()
-      .meta({ description: 'For the "another voucher can activate after this session ends" note' }),
+    unusedVoucherCount: z.int().meta({ description: "For the unused purchase note" }),
   })
   .meta({ id: 'ActiveSessionResponse' });
 
@@ -100,7 +98,6 @@ export const AdminSessionDetail = AdminSession.extend({
     reviewedBy: UserRef.nullable(),
     reviewedAt: Timestamp.nullable(),
   }),
-  voucher: VoucherSummary,
   terminatedBy: UserRef.nullable(),
 }).meta({ id: 'AdminSessionDetail' });
 
@@ -137,12 +134,12 @@ export const CheckInExistingResult = z
   })
   .meta({ id: 'CheckInResult' });
 
-export const TerminateSessionBody = z.object({ reason: Reason });
+export const TerminateSessionBody = z.object({ reason: Reason.optional() });
 
 // ---- First check-in (§3.4, §9.4) ----
 
 export const CheckInLookupParams = z.object({
-  voucherIdOrCode: z.string().trim().min(4).max(64),
+  purchaseId: Id,
 });
 
 export const ProposedAccess = z
@@ -166,7 +163,6 @@ export const CheckInDetails = z
   .object({
     serverNow: Timestamp,
     customer: UserRef.extend({ status: z.string() }),
-    voucher: VoucherSummary,
     purchase: AdminPurchaseDetail.pick({
       id: true,
       status: true,
@@ -195,7 +191,7 @@ export const CheckInDetails = z
   .meta({ id: 'CheckInDetails' });
 
 export const ConfirmAndCheckInBody = z.object({
-  voucherId: Id,
+  purchaseId: Id,
   reviewedReceiptId: Id.meta({ description: 'Must still be the latest receipt' }),
   verifiedPaymentReference: z
     .string()

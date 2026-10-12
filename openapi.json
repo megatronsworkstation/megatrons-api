@@ -3,7 +3,7 @@
   "info": {
     "title": "Megatron API",
     "version": "1.0.0",
-    "description": "Plan purchase, voucher and check-in system (v1 specification, 1 Oct 2026).\n- **Auth:** HTTP-only session cookie. Writes from browsers must send an allowed `Origin`.\n- **Times:** timestamps are UTC ISO 8601; business dates (`YYYY-MM-DD`) and date filters are WAT (UTC+1). Date ranges are inclusive.\n- **Money:** integer kobo, NGN.\n- **Lists:** `{ items, nextCursor }`; pass `cursor` to continue.\n- **Retries:** writes marked with `Idempotency-Key` replay the saved result when repeated with the same key and input.\n- **Errors:** `{ code, message, fieldErrors?, details?, requestId }`."
+    "description": "Plan purchase and check-in system (v1 specification, 1 Oct 2026).\n- **Auth:** HTTP-only session cookie. Writes from browsers must send an allowed `Origin`.\n- **Times:** timestamps are UTC ISO 8601; business dates (`YYYY-MM-DD`) and date filters are WAT (UTC+1). Date ranges are inclusive.\n- **Money:** integer kobo, NGN.\n- **Lists:** `{ items, nextCursor }`; pass `cursor` to continue.\n- **Retries:** writes marked with `Idempotency-Key` replay the saved result when repeated with the same key and input.\n- **Errors:** `{ code, message, fieldErrors?, details?, requestId }`."
   },
   "servers": [
     {
@@ -26,9 +26,6 @@
     },
     {
       "name": "Purchases"
-    },
-    {
-      "name": "Vouchers"
     },
     {
       "name": "Sessions"
@@ -204,309 +201,11 @@
         }
       }
     },
-    "/v1/auth/email/request": {
-      "post": {
-        "operationId": "requestEmailLogin",
-        "summary": "Send a login OTP + magic link",
-        "description": "Checks deliverability first (Plunk verify): undeliverable, no-MX and disposable addresses are rejected with `EMAIL_UNDELIVERABLE` (with `details.suggestedEmail` for typos). The check runs for every address, so it reveals nothing about which emails have accounts.\n\nOtherwise always returns the same acknowledgement. A new challenge invalidates older unused ones for the address. No account is created until the OTP or magic link is verified (§6.1).\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Auth"
-        ],
-        "security": [],
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string",
-                    "maxLength": 254,
-                    "format": "email",
-                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                  },
-                  "returnPath": {
-                    "type": "string",
-                    "maxLength": 200,
-                    "format": "starts_with",
-                    "pattern": "^\\/.*",
-                    "description": "Relative path on the web app; must be on the configured allowlist"
-                  }
-                },
-                "required": [
-                  "email"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Challenge sent",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChallengeAck"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: EMAIL_UNDELIVERABLE, VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Error codes: RATE_LIMITED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/auth/email/magic-link": {
-      "post": {
-        "operationId": "completeMagicLink",
-        "summary": "Complete a magic link (explicit confirmation)",
-        "description": "The web landing page must call this from a user action; a plain GET of the link never consumes it (§6.1). Consumes the whole challenge, so its OTP stops working.\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Auth"
-        ],
-        "security": [],
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "token": {
-                    "type": "string",
-                    "minLength": 20,
-                    "maxLength": 200,
-                    "description": "Token from the magic link URL"
-                  }
-                },
-                "required": [
-                  "token"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Signed in (EMAIL_LOGIN) or email changed (EMAIL_CHANGE)",
-            "headers": {
-              "Set-Cookie": {
-                "required": true,
-                "description": "Session cookie (HTTP-only)",
-                "schema": {
-                  "type": "string",
-                  "description": "Session cookie (HTTP-only)"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error codes: AUTH_CHALLENGE_INVALID",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Error codes: RATE_LIMITED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/auth/email/otp": {
-      "post": {
-        "operationId": "verifyEmailOTP",
-        "summary": "Complete a challenge with its OTP",
-        "description": "Five failed attempts revoke the challenge.\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Auth"
-        ],
-        "security": [],
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "challengeId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "description": "Opaque identifier",
-                    "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-                  },
-                  "otp": {
-                    "type": "string",
-                    "pattern": "^\\d{6,8}$"
-                  }
-                },
-                "required": [
-                  "challengeId",
-                  "otp"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Signed in (EMAIL_LOGIN) or email changed (EMAIL_CHANGE)",
-            "headers": {
-              "Set-Cookie": {
-                "required": true,
-                "description": "Session cookie (HTTP-only)",
-                "schema": {
-                  "type": "string",
-                  "description": "Session cookie (HTTP-only)"
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error codes: AUTH_CHALLENGE_INVALID",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Error codes: RATE_LIMITED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/auth/oauth/{provider}/url": {
       "get": {
         "operationId": "getOAuthURL",
-        "summary": "Start Google or Apple sign-in",
-        "description": "`intent=LINK` requires a signed-in user and links the provider to that account (§6.2).\n\n_Status: not implemented yet (returns 501)._",
+        "summary": "Start Google sign-in",
+        "description": "Generates Google OAuth URL with state and PKCE.",
         "tags": [
           "Auth"
         ],
@@ -588,16 +287,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -606,7 +295,7 @@
       "get": {
         "operationId": "completeOAuth",
         "summary": "OAuth redirect target (Google)",
-        "description": "Validates state, PKCE and the provider response, then redirects to the saved return path. On an email match without a linked identity, redirects with `error=ACCOUNT_LINK_REQUIRED`.\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Handles the Google OAuth callback.",
         "tags": [
           "Auth"
         ],
@@ -695,133 +384,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "completeOAuthFormPost",
-        "summary": "OAuth redirect target (Apple form_post)",
-        "description": "_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Auth"
-        ],
-        "security": [],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "provider",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "google",
-                "apple"
-              ]
-            },
-            "required": true
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "code": {
-                    "type": "string",
-                    "maxLength": 2048
-                  },
-                  "state": {
-                    "type": "string",
-                    "maxLength": 512
-                  },
-                  "user": {
-                    "description": "JSON with name, sent on first consent only",
-                    "type": "string",
-                    "maxLength": 4096
-                  },
-                  "error": {
-                    "type": "string",
-                    "maxLength": 200
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "302": {
-            "description": "Redirect to the web app",
-            "headers": {
-              "Location": {
-                "required": true,
-                "description": "Web app URL",
-                "schema": {
-                  "type": "string",
-                  "description": "Web app URL"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Error codes: AUTH_CHALLENGE_INVALID",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Error codes: ACCOUNT_LINK_REQUIRED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -922,7 +484,7 @@
       "patch": {
         "operationId": "updateMe",
         "summary": "Update name and phone",
-        "description": "Setting `name` completes the profile for new customers.\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Setting `name` and `phone` completes the profile for new customers.",
         "tags": [
           "Profile"
         ],
@@ -1000,125 +562,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/email": {
-      "post": {
-        "operationId": "requestEmailChange",
-        "summary": "Start a verified email change",
-        "description": "Sends an OTP and magic link to the new address. The old address stays active until verification; then all sessions are revoked and the old address is notified (§6.3).\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Profile"
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "newEmail": {
-                    "type": "string",
-                    "maxLength": 254,
-                    "format": "email",
-                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
-                  }
-                },
-                "required": [
-                  "newEmail"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Challenge sent",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChallengeAck"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Error codes: UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Error codes: INVALID_STATE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: EMAIL_UNDELIVERABLE, VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Error codes: RATE_LIMITED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -1127,7 +570,7 @@
       "get": {
         "operationId": "listPlans",
         "summary": "Active plans with prices, duration rules and perks",
-        "description": "Public catalog; no sign-in needed.\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Public catalog; no sign-in needed.",
         "tags": [
           "Plans"
         ],
@@ -1234,16 +677,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -1252,7 +685,7 @@
       "post": {
         "operationId": "startPlanPurchase",
         "summary": "Start a purchase",
-        "description": "Saves the plan snapshot and returns bank-transfer instructions. Price and terms come from the server, never the request (§3.1).\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Saves the plan snapshot and returns bank-transfer instructions. Price and terms come from the server, never the request (§3.1).",
         "tags": [
           "Purchases"
         ],
@@ -1356,25 +789,15 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
     },
-    "/v1/purchases/{id}/receipts/upload-url": {
+    "/v1/purchases/checkout": {
       "post": {
-        "operationId": "createReceiptUploadUrl",
-        "summary": "Get a presigned URL to upload a receipt file",
-        "description": "Step 1 of 2. PUT the file to `uploadUrl` with the returned headers, then call `uploadPlanPurchaseReceipt`. JPEG, PNG or PDF up to 10 MB. Uploads go straight to storage because Vercel caps request bodies at 4.5 MB.\n\n_Status: not implemented yet (returns 501)._",
+        "operationId": "checkoutPlanPurchases",
+        "summary": "Checkout multiple plan purchases with receipt upload in one atomic action",
+        "description": "Atomically creates purchase sessions with status PENDING_VERIFICATION and saves the uploaded receipt.",
         "tags": [
           "Purchases"
         ],
@@ -1385,61 +808,52 @@
         ],
         "parameters": [
           {
-            "in": "path",
-            "name": "id",
+            "in": "header",
+            "name": "idempotency-key",
             "schema": {
               "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "description": "Opaque identifier",
-              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$",
+              "description": "Unique per logical write; retries reuse it (§7)"
             },
             "required": true,
-            "description": "Opaque identifier"
+            "description": "Unique per logical write; retries reuse it (§7)"
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "filename": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "contentType": {
-                    "type": "string",
-                    "enum": [
-                      "image/jpeg",
-                      "image/png",
-                      "application/pdf"
-                    ]
-                  },
-                  "sizeBytes": {
-                    "type": "integer",
-                    "exclusiveMinimum": 0,
-                    "maximum": 10485760
-                  }
-                },
-                "required": [
-                  "filename",
-                  "contentType",
-                  "sizeBytes"
-                ]
-              }
-            }
-          }
-        },
         "responses": {
           "201": {
-            "description": "Upload URL",
+            "description": "Checkout order created with receipt (PENDING_VERIFICATION)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UploadUrl"
+                  "type": "object",
+                  "properties": {
+                    "paymentReference": {
+                      "type": "string"
+                    },
+                    "totalAmountKobo": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Amount in kobo (NGN × 100)",
+                      "example": 500000
+                    },
+                    "paymentInstructions": {
+                      "$ref": "#/components/schemas/PaymentInstructions"
+                    },
+                    "purchases": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PurchaseDetail"
+                      }
+                    }
+                  },
+                  "required": [
+                    "paymentReference",
+                    "totalAmountKobo",
+                    "paymentInstructions",
+                    "purchases"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -1475,7 +889,7 @@
             }
           },
           "409": {
-            "description": "Error codes: INVALID_STATE",
+            "description": "Error codes: PLAN_UNAVAILABLE, IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {
@@ -1493,26 +907,6 @@
                 }
               }
             }
-          },
-          "429": {
-            "description": "Error codes: RATE_LIMITED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -1520,8 +914,8 @@
     "/v1/purchases/{id}/receipts": {
       "post": {
         "operationId": "uploadPlanPurchaseReceipt",
-        "summary": "Submit (or replace) the uploaded receipt",
-        "description": "Step 2 of 2. The server checks the stored file (size, real content type, checksum) and saves a new receipt version.\n\nOn the first receipt: the purchase becomes PENDING_VERIFICATION and one UNUSED voucher is issued in the same transaction (§3.2). Later receipts add versions and keep the voucher code (§3.3).\n\n_Status: not implemented yet (returns 501)._",
+        "summary": "Submit (or replace) the uploaded receipt via multipart/form-data",
+        "description": "Uploads a receipt image directly to the API.\n\nOn the first receipt: the purchase becomes PENDING_VERIFICATION and one UNUSED voucher is issued in the same transaction (§3.2). Later receipts add versions and keep the voucher code (§3.3).",
         "tags": [
           "Purchases"
         ],
@@ -1556,35 +950,13 @@
             "description": "Unique per logical write; retries reuse it (§7)"
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "uploadId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "description": "Opaque identifier",
-                    "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-                  }
-                },
-                "required": [
-                  "uploadId"
-                ]
-              }
-            }
-          }
-        },
         "responses": {
           "201": {
             "description": "Receipt saved; voucher issued or unchanged",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReceiptSubmitted"
+                  "$ref": "#/components/schemas/PurchaseDetail"
                 }
               }
             }
@@ -1648,16 +1020,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -1666,7 +1028,6 @@
       "get": {
         "operationId": "listMyPurchaseSessions",
         "summary": "My purchases",
-        "description": "_Status: not implemented yet (returns 501)._",
         "tags": [
           "Purchases"
         ],
@@ -1791,16 +1152,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -2009,230 +1360,11 @@
         }
       }
     },
-    "/v1/me/vouchers": {
-      "get": {
-        "operationId": "listVouchers",
-        "summary": "My vouchers",
-        "description": "The UI may label REDEEMED as \"Used\".\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Vouchers"
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "default": 20,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "description": "Opaque cursor from a previous page",
-              "type": "string",
-              "maxLength": 500
-            },
-            "description": "Opaque cursor from a previous page"
-          },
-          {
-            "in": "query",
-            "name": "order",
-            "schema": {
-              "default": "desc",
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ]
-            }
-          },
-          {
-            "in": "query",
-            "name": "status",
-            "schema": {
-              "$ref": "#/components/schemas/VoucherStatus"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Vouchers",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Voucher"
-                      }
-                    },
-                    "nextCursor": {
-                      "description": "Pass as `cursor` for the next page; null on the last page",
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "nextCursor"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Error codes: UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/me/vouchers/{idOrCode}": {
-      "get": {
-        "operationId": "checkVoucher",
-        "summary": "Check one of my vouchers (no activation)",
-        "description": "_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Vouchers"
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "idOrCode",
-            "schema": {
-              "type": "string",
-              "minLength": 4,
-              "maxLength": 64,
-              "description": "Voucher id, or the code as typed/scanned"
-            },
-            "required": true,
-            "description": "Voucher id, or the code as typed/scanned"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Voucher",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VoucherDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Error codes: UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Error codes: NOT_FOUND",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/me/sessions/active": {
       "get": {
         "operationId": "getActiveSession",
         "summary": "My current plan, progress, today's attendance and deadlines",
-        "description": "`session` is null when there is no active plan. Use `serverNow` to drive local countdowns (§4.6).\n\n_Status: not implemented yet (returns 501)._",
+        "description": "`session` is null when there is no active plan. Use `serverNow` to drive local countdowns (§4.6).",
         "tags": [
           "Sessions"
         ],
@@ -2272,16 +1404,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -2289,8 +1411,7 @@
     "/v1/me/sessions": {
       "get": {
         "operationId": "getPastSessions",
-        "summary": "My expired and terminated sessions",
-        "description": "_Status: not implemented yet (returns 501)._",
+        "summary": "My sessions (all statuses)",
         "tags": [
           "Sessions"
         ],
@@ -2368,7 +1489,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Past sessions",
+            "description": "Sessions",
             "content": {
               "application/json": {
                 "schema": {
@@ -2426,16 +1547,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -2444,7 +1555,7 @@
       "get": {
         "operationId": "listUsers",
         "summary": "Search customers",
-        "description": "`lastPurchaseAt` is the latest first-receipt submission; abandoned purchase starts do not count.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "`lastPurchaseAt` is the latest first-receipt submission; abandoned purchase starts do not count.\n\n**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -2621,16 +1732,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -3353,7 +2454,7 @@
       "get": {
         "operationId": "adminListPlans",
         "summary": "List plans (active and/or archived)",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Plans & perks"
         ],
@@ -3493,23 +2594,13 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       },
       "post": {
         "operationId": "addPlan",
-        "summary": "Create a plan (optionally with new perks)",
-        "description": "Title uniqueness is checked case- and whitespace-insensitively among active plans. All-or-nothing: a failure leaves no plan or perk records.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "summary": "Create a plan",
+        "description": "Title uniqueness is checked case- and whitespace-insensitively among active plans.\n\n**Admin only.**",
         "tags": [
           "Admin · Plans & perks"
         ],
@@ -3531,13 +2622,15 @@
                     "minLength": 2,
                     "maxLength": 80
                   },
-                  "icon": {
-                    "$ref": "#/components/schemas/PlanIcon"
-                  },
-                  "color": {
+                  "type": {
+                    "default": "BASIC",
                     "type": "string",
-                    "pattern": "^#[0-9A-Fa-f]{6}$",
-                    "example": "#2563EB"
+                    "enum": [
+                      "BASIC",
+                      "VIP",
+                      "CONFERENCE",
+                      "ADDON"
+                    ]
                   },
                   "priceKobo": {
                     "type": "integer",
@@ -3558,50 +2651,10 @@
                     "description": "Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.",
                     "type": "string",
                     "const": "ATTENDANCE_DAYS"
-                  },
-                  "perkIds": {
-                    "default": [],
-                    "maxItems": 30,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "description": "Opaque identifier",
-                      "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-                    }
-                  },
-                  "newPerks": {
-                    "default": [],
-                    "description": "Created in the same transaction; an exact existing match is reused (§9.2)",
-                    "maxItems": 30,
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "key": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9_]{1,49}$",
-                          "example": "FAST_INTERNET"
-                        },
-                        "label": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80,
-                          "example": "Fast internet"
-                        }
-                      },
-                      "required": [
-                        "key",
-                        "label"
-                      ]
-                    }
                   }
                 },
                 "required": [
                   "title",
-                  "icon",
-                  "color",
                   "priceKobo",
                   "durationValue",
                   "durationUnit"
@@ -3652,7 +2705,7 @@
             }
           },
           "409": {
-            "description": "Error codes: DUPLICATE_PLAN_TITLE, PERK_CONFLICT",
+            "description": "Error codes: DUPLICATE_PLAN_TITLE",
             "content": {
               "application/json": {
                 "schema": {
@@ -3663,16 +2716,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -3778,7 +2821,7 @@
       "patch": {
         "operationId": "updatePlan",
         "summary": "Update a plan",
-        "description": "Existing purchases keep their saved terms (§3.1).\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Existing purchases keep their saved terms (A 3.1).\n\n**Admin only.**",
         "tags": [
           "Admin · Plans & perks"
         ],
@@ -3814,13 +2857,15 @@
                     "minLength": 2,
                     "maxLength": 80
                   },
-                  "icon": {
-                    "$ref": "#/components/schemas/PlanIcon"
-                  },
-                  "color": {
+                  "type": {
+                    "default": "BASIC",
                     "type": "string",
-                    "pattern": "^#[0-9A-Fa-f]{6}$",
-                    "example": "#2563EB"
+                    "enum": [
+                      "BASIC",
+                      "VIP",
+                      "CONFERENCE",
+                      "ADDON"
+                    ]
                   },
                   "priceKobo": {
                     "type": "integer",
@@ -3841,47 +2886,8 @@
                     "description": "Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.",
                     "type": "string",
                     "const": "ATTENDANCE_DAYS"
-                  },
-                  "perkIds": {
-                    "description": "Replaces the full perk list when provided",
-                    "maxItems": 30,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "description": "Opaque identifier",
-                      "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-                    }
-                  },
-                  "newPerks": {
-                    "default": [],
-                    "description": "Created in the same transaction; an exact existing match is reused (§9.2)",
-                    "maxItems": 30,
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "key": {
-                          "type": "string",
-                          "pattern": "^[A-Z][A-Z0-9_]{1,49}$",
-                          "example": "FAST_INTERNET"
-                        },
-                        "label": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 80,
-                          "example": "Fast internet"
-                        }
-                      },
-                      "required": [
-                        "key",
-                        "label"
-                      ]
-                    }
                   }
-                },
-                "description": "Merged with the current plan, then validated like creation"
+                }
               }
             }
           }
@@ -3928,7 +2934,7 @@
             }
           },
           "409": {
-            "description": "Error codes: DUPLICATE_PLAN_TITLE, PERK_CONFLICT",
+            "description": "Error codes: DUPLICATE_PLAN_TITLE",
             "content": {
               "application/json": {
                 "schema": {
@@ -3946,16 +2952,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -3964,7 +2960,7 @@
       "post": {
         "operationId": "archivePlan",
         "summary": "Archive a plan (stops new purchases)",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Plans & perks"
         ],
@@ -4048,16 +3044,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -4066,7 +3052,7 @@
       "post": {
         "operationId": "restorePlan",
         "summary": "Restore an archived plan",
-        "description": "Re-runs current validation and title checks.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Re-runs current validation and title checks.\n\n**Admin only.**",
         "tags": [
           "Admin · Plans & perks"
         ],
@@ -4150,25 +3136,15 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
     },
-    "/v1/admin/perks": {
+    "/v1/admin/types": {
       "get": {
-        "operationId": "listPerks",
-        "summary": "List perks",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "operationId": "listTypes",
+        "summary": "List plan types",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Plans & perks"
         ],
@@ -4177,58 +3153,10 @@
             "sessionCookie": []
           }
         ],
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "default": 20,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "description": "Opaque cursor from a previous page",
-              "type": "string",
-              "maxLength": 500
-            },
-            "description": "Opaque cursor from a previous page"
-          },
-          {
-            "in": "query",
-            "name": "order",
-            "schema": {
-              "default": "asc",
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ]
-            }
-          },
-          {
-            "in": "query",
-            "name": "search",
-            "schema": {
-              "type": "string",
-              "maxLength": 100
-            }
-          },
-          {
-            "in": "query",
-            "name": "status",
-            "schema": {
-              "$ref": "#/components/schemas/PerkStatus"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
-            "description": "Perks",
+            "description": "Plan types",
             "content": {
               "application/json": {
                 "schema": {
@@ -4237,7 +3165,7 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Perk"
+                        "$ref": "#/components/schemas/PlanType"
                       }
                     },
                     "nextCursor": {
@@ -4276,138 +3204,15 @@
                 }
               }
             }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "operationId": "addPerk",
-        "summary": "Create a perk",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Admin · Plans & perks"
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "key": {
-                    "type": "string",
-                    "pattern": "^[A-Z][A-Z0-9_]{1,49}$",
-                    "example": "FAST_INTERNET"
-                  },
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80,
-                    "example": "Fast internet"
-                  }
-                },
-                "required": [
-                  "key",
-                  "label"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Perk"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Error codes: UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Error codes: PERK_CONFLICT",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
     },
-    "/v1/admin/perks/{id}": {
+    "/v1/admin/types/{id}": {
       "patch": {
-        "operationId": "updatePerk",
-        "summary": "Edit a perk's label (key is immutable)",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "operationId": "updateType",
+        "summary": "Edit a plan type's perks",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Plans & perks"
         ],
@@ -4438,15 +3243,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "label": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80,
-                    "example": "Fast internet"
+                  "perks": {
+                    "type": "string"
                   }
                 },
                 "required": [
-                  "label"
+                  "perks"
                 ]
               }
             }
@@ -4458,7 +3260,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Perk"
+                  "$ref": "#/components/schemas/PlanType"
                 }
               }
             }
@@ -4493,128 +3295,8 @@
               }
             }
           },
-          "409": {
-            "description": "Error codes: PERK_CONFLICT",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "removePerk",
-        "summary": "Archive a perk",
-        "description": "Fails with PERK_IN_USE while any plan still uses it. Purchase snapshots keep their saved labels.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Admin · Plans & perks"
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "description": "Opaque identifier",
-              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-            },
-            "required": true,
-            "description": "Opaque identifier"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Archived",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Perk"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Error codes: UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Error codes: NOT_FOUND",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Error codes: PERK_IN_USE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -4630,7 +3312,7 @@
       "get": {
         "operationId": "listPurchaseSessions",
         "summary": "List purchases",
-        "description": "Use `status=PENDING_VERIFICATION` for the pending-submission list (§11.2).\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Use `status=PENDING_VERIFICATION` for the pending-submission list (§11.2).\n\n**Admin only.**",
         "tags": [
           "Admin · Purchases"
         ],
@@ -4822,16 +3504,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -5044,7 +3716,7 @@
       "post": {
         "operationId": "rejectPurchase",
         "summary": "Reject a pending purchase",
-        "description": "Revokes the unused voucher, saves the reason and queues the customer email with support contacts (§3.7).\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Revokes the unused voucher, saves the reason and queues the customer email with support contacts (§3.7).\n\n**Admin only.**",
         "tags": [
           "Admin · Purchases"
         ],
@@ -5087,23 +3759,19 @@
                 "type": "object",
                 "properties": {
                   "reviewedReceiptId": {
+                    "description": "Receipt version the admin looked at; must still be the latest",
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "description": "Receipt version the admin looked at; must still be the latest",
                     "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
                   },
                   "reason": {
+                    "description": "Shown to the customer",
                     "type": "string",
                     "minLength": 3,
-                    "maxLength": 500,
-                    "description": "Shown to the customer"
+                    "maxLength": 500
                   }
-                },
-                "required": [
-                  "reviewedReceiptId",
-                  "reason"
-                ]
+                }
               }
             }
           }
@@ -5168,9 +3836,124 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/admin/purchases/{id}/verify": {
+      "post": {
+        "operationId": "verifyPurchase",
+        "summary": "Verify and approve a pending purchase",
+        "description": "Marks the purchase as verified and activates the voucher.\n\n**Admin only.**",
+        "tags": [
+          "Admin · Purchases"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "Opaque identifier",
+              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+            },
+            "required": true,
+            "description": "Opaque identifier"
           },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$",
+              "description": "Unique per logical write; retries reuse it (§7)"
+            },
+            "required": true,
+            "description": "Unique per logical write; retries reuse it (§7)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reviewedReceiptId": {
+                    "description": "Receipt version the admin looked at; must still be the latest",
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+                  },
+                  "verifiedPaymentReference": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPurchaseDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: INVALID_STATE, RECEIPT_CHANGED, IDEMPOTENCY_KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
             "content": {
               "application/json": {
                 "schema": {
@@ -5182,11 +3965,11 @@
         }
       }
     },
-    "/v1/admin/check-in/{voucherIdOrCode}": {
+    "/v1/admin/check-in/{purchaseId}": {
       "get": {
         "operationId": "getCheckInDetails",
-        "summary": "First check-in screen: voucher, payment evidence, eligibility, proposed access",
-        "description": "Read-only. Also used for returning customers: if the voucher is REDEEMED, `activeSession` points at the session to check into.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "summary": "First check-in screen: payment evidence, eligibility, proposed access",
+        "description": "Read-only. Also used for returning customers: if the purchase is already activated, `activeSession` points at the session to check into.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
         "tags": [
           "Admin · Check-in"
         ],
@@ -5198,13 +3981,16 @@
         "parameters": [
           {
             "in": "path",
-            "name": "voucherIdOrCode",
+            "name": "purchaseId",
             "schema": {
               "type": "string",
-              "minLength": 4,
-              "maxLength": 64
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "Opaque identifier",
+              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
             },
-            "required": true
+            "required": true,
+            "description": "Opaque identifier"
           }
         ],
         "responses": {
@@ -5274,8 +4060,8 @@
     "/v1/admin/check-in/confirm": {
       "post": {
         "operationId": "confirmAndCheckIn",
-        "summary": "Verify payment, redeem voucher, start session and record first attendance",
-        "description": "All-or-nothing (§10.2): purchase → VERIFIED, voucher → REDEEMED, usage session created, first check-in, audit entry and activation email.\n\nRechecks everything at commit: account status, latest receipt, voucher, amount, payment reference reuse, opening hours, active session and the shortened-time acknowledgement.\n\nRepeating a completed activation returns the existing result with `alreadyActivated: true`.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "summary": "Verify payment, start session and record first attendance",
+        "description": "All-or-nothing (§10.2): purchase → VERIFIED → REDEEMED, usage session created, first check-in, audit entry and activation email.\n\nRechecks everything at commit: account status, latest receipt, amount, payment reference reuse, opening hours, active session and the shortened-time acknowledgement.\n\nRepeating a completed activation returns the existing result with `alreadyActivated: true`.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
         "tags": [
           "Admin · Check-in"
         ],
@@ -5304,7 +4090,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "voucherId": {
+                  "purchaseId": {
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -5341,7 +4127,7 @@
                   }
                 },
                 "required": [
-                  "voucherId",
+                  "purchaseId",
                   "reviewedReceiptId",
                   "verifiedPaymentReference",
                   "paymentDestinationId",
@@ -5393,7 +4179,7 @@
             }
           },
           "409": {
-            "description": "Error codes: RECEIPT_CHANGED, PAYMENT_AMOUNT_MISMATCH, PAYMENT_ALREADY_USED, VOUCHER_REVOKED, VOUCHER_REDEEMED, USER_HAS_ACTIVE_SESSION, OUTSIDE_OPENING_HOURS, INSUFFICIENT_TIME_BEFORE_CLOSING, INVALID_STATE, IDEMPOTENCY_KEY_REUSED",
+            "description": "Error codes: RECEIPT_CHANGED, PAYMENT_AMOUNT_MISMATCH, PAYMENT_ALREADY_USED, USER_HAS_ACTIVE_SESSION, OUTSIDE_OPENING_HOURS, INSUFFICIENT_TIME_BEFORE_CLOSING, INVALID_STATE, IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {
@@ -5542,7 +4328,7 @@
       "get": {
         "operationId": "listActiveSessions",
         "summary": "Sessions with remaining validity, including absent customers",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -5675,9 +4461,148 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/admin/sessions/pending": {
+      "get": {
+        "operationId": "listPendingSessions",
+        "summary": "Verified purchases awaiting check-in",
+        "description": "**Admin only.**",
+        "tags": [
+          "Admin · Sessions"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Pending sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {}
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sessions/check-in": {
+      "post": {
+        "operationId": "checkInCustomer",
+        "summary": "Check in a customer with a verified purchase",
+        "description": "**Admin only.**",
+        "tags": [
+          "Admin · Sessions"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "purchaseId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "description": "Opaque identifier",
+                    "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+                  }
+                },
+                "required": [
+                  "purchaseId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Checked in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "session": {}
+                  },
+                  "required": [
+                    "success",
+                    "session"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
             "content": {
               "application/json": {
                 "schema": {
@@ -5876,7 +4801,7 @@
     "/v1/admin/sessions/{id}": {
       "get": {
         "operationId": "getSession",
-        "summary": "Session detail: terms, payment and voucher links, attendance dates",
+        "summary": "Session detail: terms, payment links, attendance dates",
         "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
         "tags": [
           "Admin · Sessions"
@@ -5969,7 +4894,7 @@
       "post": {
         "operationId": "terminateSession",
         "summary": "End access immediately",
-        "description": "Keeps the purchase, voucher and attendance history.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Keeps the purchase, voucher and attendance history.\n\n**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -6004,34 +4929,22 @@
             "description": "Unique per logical write; retries reuse it (§7)"
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "reason": {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 500,
-                    "description": "Required reason, kept in the audit log"
-                  }
-                },
-                "required": [
-                  "reason"
-                ]
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Terminated",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminSessionDetail"
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ],
+                  "additionalProperties": {}
                 }
               }
             }
@@ -6078,16 +4991,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -6254,505 +5157,6 @@
         }
       }
     },
-    "/v1/admin/vouchers": {
-      "get": {
-        "operationId": "adminListVouchers",
-        "summary": "List vouchers",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Admin · Vouchers"
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "default": 20,
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100
-            }
-          },
-          {
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "description": "Opaque cursor from a previous page",
-              "type": "string",
-              "maxLength": 500
-            },
-            "description": "Opaque cursor from a previous page"
-          },
-          {
-            "in": "query",
-            "name": "order",
-            "schema": {
-              "default": "desc",
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ]
-            }
-          },
-          {
-            "in": "query",
-            "name": "status",
-            "schema": {
-              "$ref": "#/components/schemas/VoucherStatus"
-            }
-          },
-          {
-            "in": "query",
-            "name": "userId",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "description": "Opaque identifier",
-              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-            }
-          },
-          {
-            "in": "query",
-            "name": "planId",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "description": "Opaque identifier",
-              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-            }
-          },
-          {
-            "in": "query",
-            "name": "issuedFrom",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
-              "description": "WAT (UTC+1) business date, YYYY-MM-DD",
-              "example": "2026-10-02"
-            }
-          },
-          {
-            "in": "query",
-            "name": "issuedTo",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
-              "description": "WAT (UTC+1) business date, YYYY-MM-DD",
-              "example": "2026-10-02"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Vouchers",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/AdminVoucher"
-                      }
-                    },
-                    "nextCursor": {
-                      "description": "Pass as `cursor` for the next page; null on the last page",
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "items",
-                    "nextCursor"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Error codes: UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/admin/vouchers/{idOrCode}": {
-      "get": {
-        "operationId": "getVoucher",
-        "summary": "Voucher detail and history",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Admin · Vouchers"
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "idOrCode",
-            "schema": {
-              "type": "string",
-              "minLength": 4,
-              "maxLength": 64,
-              "description": "Voucher id, or the code as typed/scanned"
-            },
-            "required": true,
-            "description": "Voucher id, or the code as typed/scanned"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Voucher",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminVoucherDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Error codes: UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Error codes: NOT_FOUND",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/admin/vouchers/{id}/resend": {
-      "post": {
-        "operationId": "resendVoucher",
-        "summary": "Re-send an unused voucher to the customer",
-        "description": "Queues an email with the existing code; no new code is created.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Admin · Vouchers"
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "description": "Opaque identifier",
-              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-            },
-            "required": true,
-            "description": "Opaque identifier"
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "Queued",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Accepted"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Error codes: UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Error codes: NOT_FOUND",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Error codes: INVALID_STATE",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/admin/vouchers/{id}/revoke": {
-      "post": {
-        "operationId": "revokeVoucher",
-        "summary": "Revoke an unused voucher",
-        "description": "Cancels its pending purchase and notifies the customer. Redeemed vouchers: terminate the session instead (§3.7).\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
-        "tags": [
-          "Admin · Vouchers"
-        ],
-        "security": [
-          {
-            "sessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "description": "Opaque identifier",
-              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-            },
-            "required": true,
-            "description": "Opaque identifier"
-          },
-          {
-            "in": "header",
-            "name": "idempotency-key",
-            "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$",
-              "description": "Unique per logical write; retries reuse it (§7)"
-            },
-            "required": true,
-            "description": "Unique per logical write; retries reuse it (§7)"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "reason": {
-                    "type": "string",
-                    "minLength": 3,
-                    "maxLength": 500,
-                    "description": "Required reason, kept in the audit log"
-                  }
-                },
-                "required": [
-                  "reason"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Revoked",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminVoucherDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Error codes: UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Error codes: NOT_FOUND",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Error codes: INVALID_STATE, VOUCHER_REDEEMED, VOUCHER_REVOKED, IDEMPOTENCY_KEY_REUSED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/admin/config": {
       "get": {
         "operationId": "getAdminConfig",
@@ -6870,14 +5274,6 @@
           "CANCELLED"
         ]
       },
-      "VoucherStatus": {
-        "type": "string",
-        "enum": [
-          "UNUSED",
-          "REDEEMED",
-          "REVOKED"
-        ]
-      },
       "UserStatus": {
         "type": "string",
         "enum": [
@@ -6894,30 +5290,6 @@
         ]
       },
       "PlanStatus": {
-        "type": "string",
-        "enum": [
-          "ACTIVE",
-          "ARCHIVED"
-        ]
-      },
-      "PlanIcon": {
-        "type": "string",
-        "enum": [
-          "clock",
-          "hourglass",
-          "sun",
-          "calendar",
-          "calendar-week",
-          "calendar-month",
-          "star",
-          "zap",
-          "coffee",
-          "wifi",
-          "briefcase",
-          "rocket"
-        ]
-      },
-      "PerkStatus": {
         "type": "string",
         "enum": [
           "ACTIVE",
@@ -7145,68 +5517,6 @@
         "additionalProperties": false,
         "description": "Error body (§13)"
       },
-      "ChallengeAck": {
-        "type": "object",
-        "properties": {
-          "challengeId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-            "description": "ISO 8601 timestamp (UTC)",
-            "example": "2026-10-02T09:15:00.000Z"
-          },
-          "resendAvailableAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-            "description": "ISO 8601 timestamp (UTC)",
-            "example": "2026-10-02T09:15:00.000Z"
-          }
-        },
-        "required": [
-          "challengeId",
-          "expiresAt",
-          "resendAvailableAt"
-        ],
-        "additionalProperties": false,
-        "description": "Identical for known and unknown addresses (§6.1)"
-      },
-      "AuthResult": {
-        "type": "object",
-        "properties": {
-          "purpose": {
-            "type": "string",
-            "enum": [
-              "EMAIL_LOGIN",
-              "EMAIL_CHANGE"
-            ]
-          },
-          "user": {
-            "$ref": "#/components/schemas/Me"
-          },
-          "isNewUser": {
-            "type": "boolean"
-          },
-          "returnPath": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "purpose",
-          "user",
-          "isNewUser",
-          "returnPath"
-        ],
-        "additionalProperties": false,
-        "description": "Sets the session cookie on EMAIL_LOGIN"
-      },
       "Me": {
         "type": "object",
         "properties": {
@@ -7308,6 +5618,15 @@
           "color": {
             "type": "string"
           },
+          "type": {
+            "type": "string",
+            "enum": [
+              "BASIC",
+              "VIP",
+              "CONFERENCE",
+              "ADDON"
+            ]
+          },
           "priceKobo": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -7338,15 +5657,10 @@
             ]
           },
           "perks": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PerkRef"
-            }
+            "type": "string"
           },
           "accessSummary": {
-            "type": "string",
-            "example": "7 attendance days. Skipped days are not counted.",
-            "description": "Plain-language duration rule for display"
+            "type": "string"
           }
         },
         "required": [
@@ -7354,6 +5668,7 @@
           "title",
           "icon",
           "color",
+          "type",
           "priceKobo",
           "currency",
           "durationValue",
@@ -7364,28 +5679,15 @@
         ],
         "additionalProperties": false
       },
+      "PlanIcon": {
+        "type": "string"
+      },
       "DayCountingMode": {
         "type": "string",
         "enum": [
           "CONSECUTIVE_DAYS",
           "ATTENDANCE_DAYS"
         ]
-      },
-      "PerkRef": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "label"
-        ],
-        "additionalProperties": false
       },
       "PurchaseDetail": {
         "type": "object",
@@ -7421,16 +5723,6 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ReceiptMeta"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "voucher": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/VoucherSummary"
               },
               {
                 "type": "null"
@@ -7512,7 +5804,6 @@
           "currency",
           "paymentInstructions",
           "latestReceipt",
-          "voucher",
           "submittedAt",
           "reviewedAt",
           "rejectionReason",
@@ -7699,203 +5990,6 @@
         ],
         "additionalProperties": false
       },
-      "VoucherSummary": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "status": {
-            "$ref": "#/components/schemas/VoucherStatus"
-          },
-          "codeHint": {
-            "type": "string",
-            "description": "Last 4 characters of the code"
-          },
-          "issuedAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-            "description": "ISO 8601 timestamp (UTC)",
-            "example": "2026-10-02T09:15:00.000Z"
-          },
-          "redeemedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revokedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "status",
-          "codeHint",
-          "issuedAt",
-          "redeemedAt",
-          "revokedAt"
-        ],
-        "additionalProperties": false
-      },
-      "UploadUrl": {
-        "type": "object",
-        "properties": {
-          "uploadId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "uploadUrl": {
-            "type": "string",
-            "format": "uri"
-          },
-          "method": {
-            "type": "string",
-            "const": "PUT"
-          },
-          "headers": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Send these headers with the PUT"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-            "description": "ISO 8601 timestamp (UTC)",
-            "example": "2026-10-02T09:15:00.000Z"
-          }
-        },
-        "required": [
-          "uploadId",
-          "uploadUrl",
-          "method",
-          "headers",
-          "expiresAt"
-        ],
-        "additionalProperties": false
-      },
-      "ReceiptSubmitted": {
-        "type": "object",
-        "properties": {
-          "purchase": {
-            "$ref": "#/components/schemas/PurchaseDetail"
-          },
-          "voucher": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "description": "Opaque identifier",
-                "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-              },
-              "status": {
-                "$ref": "#/components/schemas/VoucherStatus"
-              },
-              "codeHint": {
-                "type": "string",
-                "description": "Last 4 characters of the code"
-              },
-              "issuedAt": {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              "redeemedAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                    "description": "ISO 8601 timestamp (UTC)",
-                    "example": "2026-10-02T09:15:00.000Z"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "revokedAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time",
-                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                    "description": "ISO 8601 timestamp (UTC)",
-                    "example": "2026-10-02T09:15:00.000Z"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "code": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "status",
-              "codeHint",
-              "issuedAt",
-              "redeemedAt",
-              "revokedAt",
-              "code"
-            ],
-            "additionalProperties": false
-          },
-          "isFirstReceipt": {
-            "type": "boolean"
-          },
-          "message": {
-            "type": "string",
-            "example": "Your voucher has been issued. Payment will be verified when you check in."
-          }
-        },
-        "required": [
-          "purchase",
-          "voucher",
-          "isFirstReceipt",
-          "message"
-        ],
-        "additionalProperties": false
-      },
       "Purchase": {
         "type": "object",
         "properties": {
@@ -7930,16 +6024,6 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ReceiptMeta"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "voucher": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/VoucherSummary"
               },
               {
                 "type": "null"
@@ -8011,7 +6095,6 @@
           "currency",
           "paymentInstructions",
           "latestReceipt",
-          "voucher",
           "submittedAt",
           "reviewedAt",
           "rejectionReason",
@@ -8041,222 +6124,6 @@
         ],
         "additionalProperties": false,
         "description": "Short-lived download link (Content-Disposition: attachment)"
-      },
-      "Voucher": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "status": {
-            "$ref": "#/components/schemas/VoucherStatus"
-          },
-          "codeHint": {
-            "type": "string",
-            "description": "Last 4 characters of the code"
-          },
-          "issuedAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-            "description": "ISO 8601 timestamp (UTC)",
-            "example": "2026-10-02T09:15:00.000Z"
-          },
-          "redeemedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revokedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "purchaseId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "purchaseStatus": {
-            "$ref": "#/components/schemas/PurchaseStatus"
-          },
-          "plan": {
-            "$ref": "#/components/schemas/PlanSnapshot"
-          },
-          "usageSessionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "description": "Opaque identifier",
-                "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revocationReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "status",
-          "codeHint",
-          "issuedAt",
-          "redeemedAt",
-          "revokedAt",
-          "purchaseId",
-          "purchaseStatus",
-          "plan",
-          "usageSessionId",
-          "revocationReason"
-        ],
-        "additionalProperties": false
-      },
-      "VoucherDetail": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "status": {
-            "$ref": "#/components/schemas/VoucherStatus"
-          },
-          "codeHint": {
-            "type": "string",
-            "description": "Last 4 characters of the code"
-          },
-          "issuedAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-            "description": "ISO 8601 timestamp (UTC)",
-            "example": "2026-10-02T09:15:00.000Z"
-          },
-          "redeemedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revokedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "purchaseId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "purchaseStatus": {
-            "$ref": "#/components/schemas/PurchaseStatus"
-          },
-          "plan": {
-            "$ref": "#/components/schemas/PlanSnapshot"
-          },
-          "usageSessionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "description": "Opaque identifier",
-                "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revocationReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "code": {
-            "description": "Full code; shown for UNUSED and REDEEMED vouchers",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "note": {
-            "type": "string",
-            "example": "Payment will be verified when you check in.",
-            "description": "Status explanation for display (§12.1)"
-          }
-        },
-        "required": [
-          "id",
-          "status",
-          "codeHint",
-          "issuedAt",
-          "redeemedAt",
-          "revokedAt",
-          "purchaseId",
-          "purchaseStatus",
-          "plan",
-          "usageSessionId",
-          "revocationReason",
-          "code",
-          "note"
-        ],
-        "additionalProperties": false
       },
       "ActiveSessionResponse": {
         "type": "object",
@@ -8292,7 +6159,7 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "For the \"another voucher can activate after this session ends\" note"
+            "description": "For the unused purchase note"
           }
         },
         "required": [
@@ -8323,12 +6190,8 @@
           "plan": {
             "$ref": "#/components/schemas/PlanSnapshot"
           },
-          "voucherId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+          "planSnapshot": {
+            "$ref": "#/components/schemas/PlanSnapshot"
           },
           "purchaseId": {
             "type": "string",
@@ -8421,7 +6284,6 @@
           "status",
           "effectiveStatus",
           "plan",
-          "voucherId",
           "purchaseId",
           "startedAt",
           "startBusinessDate",
@@ -8521,7 +6383,8 @@
         "enum": [
           "HOURLY",
           "SINGLE_DAY",
-          "ATTENDANCE_DAYS"
+          "ATTENDANCE_DAYS",
+          "CONSECUTIVE_DAYS"
         ]
       },
       "CheckIn": {
@@ -8742,6 +6605,15 @@
           "color": {
             "type": "string"
           },
+          "type": {
+            "type": "string",
+            "enum": [
+              "BASIC",
+              "VIP",
+              "CONFERENCE",
+              "ADDON"
+            ]
+          },
           "priceKobo": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -8772,36 +6644,10 @@
             ]
           },
           "perks": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "key": {
-                  "type": "string"
-                },
-                "label": {
-                  "type": "string"
-                },
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                  "description": "Opaque identifier",
-                  "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-                }
-              },
-              "required": [
-                "key",
-                "label",
-                "id"
-              ],
-              "additionalProperties": false
-            }
+            "type": "string"
           },
           "accessSummary": {
-            "type": "string",
-            "example": "7 attendance days. Skipped days are not counted.",
-            "description": "Plain-language duration rule for display"
+            "type": "string"
           },
           "status": {
             "$ref": "#/components/schemas/PlanStatus"
@@ -8840,6 +6686,7 @@
           "title",
           "icon",
           "color",
+          "type",
           "priceKobo",
           "currency",
           "durationValue",
@@ -8854,7 +6701,7 @@
         ],
         "additionalProperties": false
       },
-      "Perk": {
+      "PlanType": {
         "type": "object",
         "properties": {
           "id": {
@@ -8864,20 +6711,17 @@
             "description": "Opaque identifier",
             "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
           },
-          "key": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "BASIC",
+              "VIP",
+              "CONFERENCE",
+              "ADDON"
+            ]
+          },
+          "perks": {
             "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/PerkStatus"
-          },
-          "planCount": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991,
-            "description": "Plans currently using this perk"
           },
           "createdAt": {
             "type": "string",
@@ -8896,10 +6740,8 @@
         },
         "required": [
           "id",
-          "key",
-          "label",
-          "status",
-          "planCount",
+          "name",
+          "perks",
           "createdAt",
           "updatedAt"
         ],
@@ -8939,16 +6781,6 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AdminReceiptMeta"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "voucher": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/VoucherSummary"
               },
               {
                 "type": "null"
@@ -9019,6 +6851,12 @@
           },
           "hasDuplicateReceipt": {
             "type": "boolean"
+          },
+          "receiptImageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -9029,7 +6867,6 @@
           "currency",
           "paymentInstructions",
           "latestReceipt",
-          "voucher",
           "submittedAt",
           "reviewedAt",
           "rejectionReason",
@@ -9200,16 +7037,6 @@
               }
             ]
           },
-          "voucher": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/VoucherSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "submittedAt": {
             "anyOf": [
               {
@@ -9275,6 +7102,12 @@
           "hasDuplicateReceipt": {
             "type": "boolean"
           },
+          "receiptImageUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "receipts": {
             "type": "array",
             "items": {
@@ -9293,7 +7126,6 @@
           "currency",
           "paymentInstructions",
           "latestReceipt",
-          "voucher",
           "submittedAt",
           "reviewedAt",
           "rejectionReason",
@@ -9439,9 +7271,6 @@
               "status"
             ],
             "additionalProperties": false
-          },
-          "voucher": {
-            "$ref": "#/components/schemas/VoucherSummary"
           },
           "purchase": {
             "type": "object",
@@ -9622,7 +7451,6 @@
         "required": [
           "serverNow",
           "customer",
-          "voucher",
           "purchase",
           "latestReceipt",
           "activeSession",
@@ -9652,12 +7480,8 @@
           "plan": {
             "$ref": "#/components/schemas/PlanSnapshot"
           },
-          "voucherId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+          "planSnapshot": {
+            "$ref": "#/components/schemas/PlanSnapshot"
           },
           "purchaseId": {
             "type": "string",
@@ -9753,7 +7577,6 @@
           "status",
           "effectiveStatus",
           "plan",
-          "voucherId",
           "purchaseId",
           "startedAt",
           "startBusinessDate",
@@ -9916,12 +7739,8 @@
           "plan": {
             "$ref": "#/components/schemas/PlanSnapshot"
           },
-          "voucherId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+          "planSnapshot": {
+            "$ref": "#/components/schemas/PlanSnapshot"
           },
           "purchaseId": {
             "type": "string",
@@ -10085,9 +7904,6 @@
             ],
             "additionalProperties": false
           },
-          "voucher": {
-            "$ref": "#/components/schemas/VoucherSummary"
-          },
           "terminatedBy": {
             "anyOf": [
               {
@@ -10104,7 +7920,6 @@
           "status",
           "effectiveStatus",
           "plan",
-          "voucherId",
           "purchaseId",
           "startedAt",
           "startBusinessDate",
@@ -10117,7 +7932,6 @@
           "customer",
           "checkIns",
           "purchase",
-          "voucher",
           "terminatedBy"
         ],
         "additionalProperties": false
@@ -10191,277 +8005,6 @@
           "plan",
           "sessionStatus",
           "checkedInBy"
-        ],
-        "additionalProperties": false
-      },
-      "AdminVoucher": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "status": {
-            "$ref": "#/components/schemas/VoucherStatus"
-          },
-          "codeHint": {
-            "type": "string",
-            "description": "Last 4 characters of the code"
-          },
-          "issuedAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-            "description": "ISO 8601 timestamp (UTC)",
-            "example": "2026-10-02T09:15:00.000Z"
-          },
-          "redeemedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revokedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "purchaseId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "purchaseStatus": {
-            "$ref": "#/components/schemas/PurchaseStatus"
-          },
-          "plan": {
-            "$ref": "#/components/schemas/PlanSnapshot"
-          },
-          "usageSessionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "description": "Opaque identifier",
-                "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revocationReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "customer": {
-            "$ref": "#/components/schemas/UserRef"
-          }
-        },
-        "required": [
-          "id",
-          "status",
-          "codeHint",
-          "issuedAt",
-          "redeemedAt",
-          "revokedAt",
-          "purchaseId",
-          "purchaseStatus",
-          "plan",
-          "usageSessionId",
-          "revocationReason",
-          "customer"
-        ],
-        "additionalProperties": false
-      },
-      "AdminVoucherDetail": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "status": {
-            "$ref": "#/components/schemas/VoucherStatus"
-          },
-          "codeHint": {
-            "type": "string",
-            "description": "Last 4 characters of the code"
-          },
-          "issuedAt": {
-            "type": "string",
-            "format": "date-time",
-            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-            "description": "ISO 8601 timestamp (UTC)",
-            "example": "2026-10-02T09:15:00.000Z"
-          },
-          "redeemedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revokedAt": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                "description": "ISO 8601 timestamp (UTC)",
-                "example": "2026-10-02T09:15:00.000Z"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "purchaseId": {
-            "type": "string",
-            "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-            "description": "Opaque identifier",
-            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-          },
-          "purchaseStatus": {
-            "$ref": "#/components/schemas/PurchaseStatus"
-          },
-          "plan": {
-            "$ref": "#/components/schemas/PlanSnapshot"
-          },
-          "usageSessionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "description": "Opaque identifier",
-                "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revocationReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "customer": {
-            "$ref": "#/components/schemas/UserRef"
-          },
-          "history": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
-                  "description": "ISO 8601 timestamp (UTC)",
-                  "example": "2026-10-02T09:15:00.000Z"
-                },
-                "event": {
-                  "type": "string",
-                  "enum": [
-                    "ISSUED",
-                    "RESENT",
-                    "REDEEMED",
-                    "REVOKED"
-                  ]
-                },
-                "by": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/UserRef"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "reason": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "at",
-                "event",
-                "by",
-                "reason"
-              ],
-              "additionalProperties": false
-            }
-          }
-        },
-        "required": [
-          "id",
-          "status",
-          "codeHint",
-          "issuedAt",
-          "redeemedAt",
-          "revokedAt",
-          "purchaseId",
-          "purchaseStatus",
-          "plan",
-          "usageSessionId",
-          "revocationReason",
-          "customer",
-          "history"
-        ],
-        "additionalProperties": false
-      },
-      "Accepted": {
-        "type": "object",
-        "properties": {
-          "accepted": {
-            "type": "boolean",
-            "const": true
-          }
-        },
-        "required": [
-          "accepted"
         ],
         "additionalProperties": false
       },
