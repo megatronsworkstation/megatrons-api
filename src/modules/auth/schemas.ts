@@ -4,9 +4,8 @@ import { Me } from '../me/schemas.js';
 
 export const ReturnPath = z
   .string()
-  .startsWith('/')
-  .max(200)
-  .meta({ description: 'Relative path on the web app; must be on the configured allowlist' });
+  .max(1000)
+  .meta({ description: 'Relative path or absolute URL on an allowed web origin' });
 
 export const RequestEmailLoginBody = z.object({ email: Email, returnPath: ReturnPath.optional() });
 

@@ -4,6 +4,7 @@ import pg from 'pg';
 
 /** Recreates the test schema from migrations once per run. */
 export default async function setup() {
+  try { (process as any).loadEnvFile?.(); } catch {}
   const url =
     process.env.TEST_DATABASE_URL ?? 'postgres://megatron:megatron@localhost:5432/megatron_test';
   const pool = new pg.Pool({ connectionString: url });

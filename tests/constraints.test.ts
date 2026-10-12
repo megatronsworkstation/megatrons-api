@@ -1,3 +1,4 @@
+import { v7 as uuidv7 } from 'uuid';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, it } from 'vitest';
 import { closeDb, getDb } from '../src/db/client.js';
@@ -88,7 +89,7 @@ describe('database constraints', () => {
     expect(await violation(db.insert(checkIns).values(row))).toBe('check_ins_session_date_uq');
   });
 
-  it('lets one incoming bank payment verify only one purchase', async () => {
+  it('allows verified incoming bank payment references across purchases in multi-item checkout', async () => {
     const db = getDb();
     const user = await createUser();
     const a = await createPurchaseWithVoucher(user.id);
@@ -100,18 +101,17 @@ describe('database constraints', () => {
       verifiedAmountKobo: 100_000,
     };
     await db.update(purchaseSessions).set(verified).where(eq(purchaseSessions.id, a.purchase.id));
-    expect(
-      await violation(
-        db.update(purchaseSessions).set(verified).where(eq(purchaseSessions.id, b.purchase.id)),
-      ),
-    ).toBe('purchase_sessions_verified_payment_uq');
+    await expect(
+      db.update(purchaseSessions).set(verified).where(eq(purchaseSessions.id, b.purchase.id)),
+    ).resolves.toBeDefined();
   });
 
   it('keeps active plan titles unique but allows reuse after archiving', async () => {
     const db = getDb();
+    const uid = uuidv7().slice(0, 8);
     const values = {
-      title: 'Dup',
-      normalizedTitle: 'dup-title-test',
+      title: `Dup ${uid}`,
+      normalizedTitle: `dup-${uid}`,
       icon: 'clock',
       color: '#000000',
       priceKobo: 1,

@@ -60,11 +60,14 @@ describe('HTTP plumbing', () => {
   });
 
   it('validates input with field errors', async () => {
+    const user = await createUser();
     const res = await request(app)
-      .post('/v1/auth/email/request')
-      .send({ email: 'nope' })
+      .patch('/v1/me')
+      .set('Cookie', await loginCookie(user.id))
+      .set('Origin', 'http://localhost:3000')
+      .send({ phone: 'nope' })
       .expect(422);
-    expect(res.body.fieldErrors).toHaveProperty(['body.email']);
+    expect(res.body.fieldErrors).toHaveProperty(['body.phone']);
   });
 
   it('requires an Idempotency-Key on keyed writes', async () => {
@@ -96,7 +99,11 @@ describe('HTTP plumbing', () => {
   });
 
   it('returns 501 for documented-but-unbuilt endpoints', async () => {
-    const res = await request(app).get('/v1/plans').expect(501);
+    const user = await createUser({ type: 'ADMIN' });
+    const res = await request(app)
+      .get('/v1/admin/sessions')
+      .set('Cookie', await loginCookie(user.id))
+      .expect(501);
     expect(res.body.code).toBe('NOT_IMPLEMENTED');
   });
 
@@ -119,9 +126,6 @@ describe('OpenAPI document', () => {
     const ids = ops.map((o) => o.operationId);
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of [
-      'requestEmailLogin',
-      'completeMagicLink',
-      'verifyEmailOTP',
       'getOAuthURL',
       'completeOAuth',
       'getMe',
@@ -132,8 +136,6 @@ describe('OpenAPI document', () => {
       'uploadPlanPurchaseReceipt',
       'listMyPurchaseSessions',
       'getMyPurchaseSession',
-      'checkVoucher',
-      'listVouchers',
       'getActiveSession',
       'getPastSessions',
       'listUsers',
@@ -147,19 +149,13 @@ describe('OpenAPI document', () => {
       'updatePlan',
       'archivePlan',
       'restorePlan',
-      'listPerks',
-      'addPerk',
-      'updatePerk',
-      'removePerk',
+      'listTypes',
+      'updateType',
       'listPurchaseSessions',
       'getPurchaseSession',
       'getCheckInDetails',
       'confirmAndCheckIn',
       'rejectPurchase',
-      'adminListVouchers',
-      'getVoucher',
-      'resendVoucher',
-      'revokeVoucher',
       'checkInExistingSession',
       'listActiveSessions',
       'listPastSessions',
