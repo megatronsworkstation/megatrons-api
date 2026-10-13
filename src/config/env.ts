@@ -24,7 +24,7 @@ const EnvSchema = z.object({
     .transform((v) =>
       v
         .split(',')
-        .map((s) => s.trim())
+        .map((s) => s.trim().replace(/\/+$/, ''))
         .filter(Boolean),
     ),
   COOKIE_DOMAIN: z.string().optional(),

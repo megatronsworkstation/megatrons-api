@@ -41,8 +41,12 @@ export function registerAuthRoutes(api: ApiRouter) {
       if (returnPath.startsWith('http://') || returnPath.startsWith('https://')) {
         try {
           const u = new URL(returnPath);
-          if (!env.WEB_ORIGINS.includes(u.origin)) {
-            throw new AppError('FORBIDDEN', 'Return URL origin is not allowed');
+          const normalizedOrigin = u.origin.toLowerCase();
+          const isAllowed = env.WEB_ORIGINS.some(
+            (o) => o.toLowerCase().replace(/\/+$/, '') === normalizedOrigin,
+          );
+          if (!isAllowed) {
+            throw new AppError('FORBIDDEN', `Return URL origin (${u.origin}) is not allowed in WEB_ORIGINS`);
           }
         } catch (e: any) {
           if (e instanceof AppError) throw e;
@@ -111,8 +115,12 @@ export function registerAuthRoutes(api: ApiRouter) {
         if (oauthState.returnPath.startsWith('http://') || oauthState.returnPath.startsWith('https://')) {
           try {
             const u = new URL(oauthState.returnPath);
-            if (env.WEB_ORIGINS.includes(u.origin)) {
-              targetOrigin = u.origin;
+            const normalizedOrigin = u.origin.toLowerCase();
+            const matchingOrigin = env.WEB_ORIGINS.find(
+              (o) => o.toLowerCase().replace(/\/+$/, '') === normalizedOrigin,
+            );
+            if (matchingOrigin) {
+              targetOrigin = matchingOrigin;
               finalPath = u.pathname + u.search;
             }
           } catch {
