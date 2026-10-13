@@ -106,20 +106,24 @@ export function registerAuthRoutes(api: ApiRouter) {
         ? await db.select().from(oauthStates).where(eq(oauthStates.stateHash, query.state))
         : [];
 
+      let finalPath = '/dashboard';
       if (oauthState?.returnPath) {
         if (oauthState.returnPath.startsWith('http://') || oauthState.returnPath.startsWith('https://')) {
           try {
             const u = new URL(oauthState.returnPath);
             if (env.WEB_ORIGINS.includes(u.origin)) {
               targetOrigin = u.origin;
-              destinationUrl = oauthState.returnPath;
+              finalPath = u.pathname + u.search;
             }
           } catch {
             // fallback
           }
         } else if (oauthState.returnPath.startsWith('/')) {
-          destinationUrl = defaultOrigin + (oauthState.returnPath === '/' ? '' : oauthState.returnPath);
+          finalPath = oauthState.returnPath;
         }
+      }
+      if (finalPath === '/') {
+        finalPath = targetOrigin === defaultOrigin ? '/dashboard' : '/desk';
       }
 
       const getErrorRedirect = (errorCode: string) => {
@@ -233,7 +237,11 @@ export function registerAuthRoutes(api: ApiRouter) {
       const { token, expiresAt } = await createAuthSession(db, user.id);
       setSessionCookie(res, token, expiresAt);
 
-      res.redirect(destinationUrl);
+      const callbackUrl = new URL('/auth/callback', targetOrigin);
+      callbackUrl.searchParams.set('token', token);
+      callbackUrl.searchParams.set('returnPath', finalPath);
+
+      res.redirect(callbackUrl.toString());
     }
   });
 
