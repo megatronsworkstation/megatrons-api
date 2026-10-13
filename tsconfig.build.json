@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src", "megatron.config.ts"],
+  "include": ["src", "api", "megatron.config.ts"],
   "exclude": ["**/*.test.ts"]
 }
