@@ -13,7 +13,7 @@ export interface AuthContext {
 
 /** Resolves the session cookie (if any) onto `req.auth`. Never rejects by itself. */
 export async function loadAuth(req: Request, _res: Response, next: NextFunction) {
-  const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
+  const token = (req.cookies?.[SESSION_COOKIE] || req.cookies?.['mg_session'] || req.cookies?.['__Host-mg_session']) as string | undefined;
   req.auth = null;
   if (token && token.length <= 100) {
     const row = await resolveAuthSession(getDb(), token);
