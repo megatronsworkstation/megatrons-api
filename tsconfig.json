@@ -19,7 +19,6 @@
   },
   "include": [
     "src",
-    "api",
     "scripts",
     "tests",
     "megatron.config.ts",
