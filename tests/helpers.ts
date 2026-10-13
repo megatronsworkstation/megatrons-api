@@ -1,6 +1,6 @@
 import { v7 as uuidv7 } from 'uuid';
 import { getDb } from '../src/db/client.js';
-import { plans, purchaseSessions, users, vouchers } from '../src/db/schema/index.js';
+import { plans, purchaseSessions, users } from '../src/db/schema/index.js';
 import { createAuthSession, SESSION_COOKIE } from '../src/modules/auth/session.js';
 import type { PlanSnapshot } from '../src/types/snapshots.js';
 
@@ -8,7 +8,7 @@ export async function createUser(overrides: Partial<typeof users.$inferInsert> =
   const email = `${uuidv7()}@test.local`;
   const [user] = await getDb()
     .insert(users)
-    .values({ email, emailNormalized: email, name: 'Test User', ...overrides })
+    .values({ email, emailNormalized: email, name: 'Test User', phone: '08012345678', ...overrides })
     .returning();
   return user!;
 }
@@ -70,15 +70,5 @@ export async function createPurchaseWithVoucher(userId: string) {
       },
     })
     .returning();
-  const [voucher] = await getDb()
-    .insert(vouchers)
-    .values({
-      purchaseSessionId: purchase!.id,
-      userId,
-      codeHash: uuidv7(),
-      encryptedCode: 'x',
-      codeHint: 'ABCD',
-    })
-    .returning();
-  return { plan, snapshot, purchase: purchase!, voucher: voucher! };
+  return { plan, snapshot, purchase: purchase!, voucher: { id: purchase!.id } };
 }

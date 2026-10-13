@@ -498,6 +498,7 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     auth: 'admin',
     idempotent: true,
     params: IdParams,
+    body: TerminateSessionBody,
     response: { status: 200, description: 'Terminated', schema: z.object({ success: z.boolean() }).passthrough() },
     errors: ['NOT_FOUND', 'INVALID_STATE'],
     handler: async (ctx) => {

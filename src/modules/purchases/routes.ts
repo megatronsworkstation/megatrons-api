@@ -1,5 +1,6 @@
 import type { ApiRouter } from '../../http/route.js';
 import { IdParams, page } from '../../http/schemas.js';
+import { config } from '../../config/index.js';
 import {
   AdminListPurchasesQuery,
   AdminPurchase,
@@ -61,11 +62,13 @@ export function registerPurchaseRoutes(api: ApiRouter) {
 
       const paymentReference = `MGT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
+      const primaryDest = config.paymentDestinations.find((d) => d.active) ?? config.paymentDestinations[0];
+      if (!primaryDest) throw new AppError('INTERNAL_ERROR', 'No active payment destination configured');
       const paymentInstructions = {
-        destinationId: 'mock-bank',
-        bankName: 'Guarantee Trust Bank',
-        accountName: 'Megatron Workstation',
-        accountNumber: '0123456789',
+        destinationId: primaryDest.id,
+        bankName: primaryDest.bankName,
+        accountName: primaryDest.accountName,
+        accountNumber: primaryDest.accountNumber,
         paymentReference,
         amountKobo: plan.priceKobo,
         currency: 'NGN' as const,
@@ -204,11 +207,13 @@ export function registerPurchaseRoutes(api: ApiRouter) {
         paymentReference = `MGT-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
       }
 
+      const primaryDest = config.paymentDestinations.find((d) => d.active) ?? config.paymentDestinations[0];
+      if (!primaryDest) throw new AppError('INTERNAL_ERROR', 'No active payment destination configured');
       const paymentInstructions = {
-        destinationId: 'mock-bank',
-        bankName: 'Guarantee Trust Bank',
-        accountName: 'Megatron Workstation',
-        accountNumber: '0123456789',
+        destinationId: primaryDest.id,
+        bankName: primaryDest.bankName,
+        accountName: primaryDest.accountName,
+        accountNumber: primaryDest.accountNumber,
         paymentReference,
         amountKobo: totalExpectedAmountKobo,
         currency: 'NGN' as const,

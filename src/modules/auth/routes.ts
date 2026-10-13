@@ -12,6 +12,7 @@ import { normalizeEmail } from '../../lib/normalize.js';
 import { eq, and } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import { env } from '../../config/env.js';
+import { AppError } from '../../lib/errors.js';
 
 export function registerAuthRoutes(api: ApiRouter) {
   api.route({
@@ -36,17 +37,34 @@ export function registerAuthRoutes(api: ApiRouter) {
 
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
 
+      let returnPath = query.returnPath || '/';
+      if (returnPath.startsWith('http://') || returnPath.startsWith('https://')) {
+        try {
+          const u = new URL(returnPath);
+          if (!env.WEB_ORIGINS.includes(u.origin)) {
+            throw new AppError('FORBIDDEN', 'Return URL origin is not allowed');
+          }
+        } catch (e: any) {
+          if (e instanceof AppError) throw e;
+          throw new AppError('VALIDATION_ERROR', 'Invalid returnPath format');
+        }
+      }
+
       await getDb().insert(oauthStates).values({
         stateHash: state,
         provider: 'GOOGLE',
         intent: query.intent || 'LOGIN',
         codeVerifier,
-        returnPath: query.returnPath || '/',
+        returnPath,
         expiresAt,
       });
 
+      if (!env.GOOGLE_CLIENT_ID) {
+        throw new AppError('INTERNAL_ERROR', 'Google OAuth client ID is not configured');
+      }
+
       const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-      url.searchParams.set('client_id', env.GOOGLE_CLIENT_ID || 'mock_client_id');
+      url.searchParams.set('client_id', env.GOOGLE_CLIENT_ID);
       url.searchParams.set('redirect_uri', `${env.API_URL}/v1/auth/oauth/google/callback`);
       url.searchParams.set('response_type', 'code');
       url.searchParams.set('scope', 'openid email profile');
@@ -78,31 +96,61 @@ export function registerAuthRoutes(api: ApiRouter) {
       if (params.provider !== 'google') {
         throw new Error('NOT_IMPLEMENTED');
       }
+
+      const db = getDb();
+      const defaultOrigin = env.WEB_ORIGINS[0] ?? 'http://localhost:3000';
+      let targetOrigin = defaultOrigin;
+      let destinationUrl = defaultOrigin;
+
+      const [oauthState] = query.state
+        ? await db.select().from(oauthStates).where(eq(oauthStates.stateHash, query.state))
+        : [];
+
+      if (oauthState?.returnPath) {
+        if (oauthState.returnPath.startsWith('http://') || oauthState.returnPath.startsWith('https://')) {
+          try {
+            const u = new URL(oauthState.returnPath);
+            if (env.WEB_ORIGINS.includes(u.origin)) {
+              targetOrigin = u.origin;
+              destinationUrl = oauthState.returnPath;
+            }
+          } catch {
+            // fallback
+          }
+        } else if (oauthState.returnPath.startsWith('/')) {
+          destinationUrl = defaultOrigin + (oauthState.returnPath === '/' ? '' : oauthState.returnPath);
+        }
+      }
+
+      const getErrorRedirect = (errorCode: string) => {
+        const loginPath = targetOrigin === defaultOrigin ? '/sign-in' : '/login';
+        return `${targetOrigin}${loginPath}?error=${encodeURIComponent(errorCode)}`;
+      };
+
       if (query.error || !query.code || !query.state) {
-        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=oauth_failed`);
+        res.redirect(getErrorRedirect(query.error || 'oauth_failed'));
         return;
       }
 
-      const db = getDb();
-      const [oauthState] = await db
-        .select()
-        .from(oauthStates)
-        .where(eq(oauthStates.stateHash, query.state));
-
       if (!oauthState || oauthState.expiresAt < new Date()) {
-        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=invalid_state`);
+        res.redirect(getErrorRedirect('invalid_state'));
         return;
       }
 
       // Mark consumed
       await db.update(oauthStates).set({ consumedAt: new Date() }).where(eq(oauthStates.id, oauthState.id));
 
+      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+        res.redirect(getErrorRedirect('oauth_not_configured'));
+        return;
+      }
+
       const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
-          client_id: env.GOOGLE_CLIENT_ID || 'mock_client_id',
-          client_secret: env.GOOGLE_CLIENT_SECRET || 'mock_client_secret',
+          client_id: env.GOOGLE_CLIENT_ID,
+          client_secret: env.GOOGLE_CLIENT_SECRET,
           code: query.code,
           grant_type: 'authorization_code',
           redirect_uri: `${env.API_URL}/v1/auth/oauth/google/callback`,
@@ -112,7 +160,7 @@ export function registerAuthRoutes(api: ApiRouter) {
 
       if (!tokenRes.ok) {
         console.error('Google token exchange failed', await tokenRes.text());
-        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=token_exchange_failed`);
+        res.redirect(getErrorRedirect('token_exchange_failed'));
         return;
       }
 
@@ -125,7 +173,7 @@ export function registerAuthRoutes(api: ApiRouter) {
       const userInfo = await userInfoRes.json() as { email?: string; id: string; name?: string; picture?: string };
       
       if (!userInfo.email) {
-        res.redirect(`${env.WEB_ORIGINS[0]}/login?error=no_email`);
+        res.redirect(getErrorRedirect('no_email'));
         return;
       }
 
@@ -178,14 +226,14 @@ export function registerAuthRoutes(api: ApiRouter) {
       }
 
       if (!user) {
-         res.redirect(`${env.WEB_ORIGINS[0]}/login?error=user_creation_failed`);
+         res.redirect(getErrorRedirect('user_creation_failed'));
          return;
       }
 
       const { token, expiresAt } = await createAuthSession(db, user.id);
       setSessionCookie(res, token, expiresAt);
 
-      res.redirect(env.WEB_ORIGINS[0] + (oauthState.returnPath === '/' ? '' : oauthState.returnPath));
+      res.redirect(destinationUrl);
     }
   });
 
