@@ -1,4 +1,8 @@
+import express from 'express';
 import { createApp } from './create-app.js';
 
 /** Vercel entrypoint: the Express app runs as a single Vercel Function. */
-export default createApp();
+const app: express.Express = createApp();
+
+export { express };
+export default app;
