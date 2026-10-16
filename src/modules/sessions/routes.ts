@@ -1,3 +1,12 @@
+import {
+  myActiveSession,
+  adminSession,
+  checkInDetails,
+  listSessions,
+  todayCheckIns,
+} from './read.js';
+import { confirmCheckIn, checkInExisting, checkInPurchase, terminateSession } from './check-in.js';
+import { businessDate as watBusinessDate } from '../../lib/time.js';
 import { z } from 'zod';
 import type { ApiRouter } from '../../http/route.js';
 import { Id, IdParams, page } from '../../http/schemas.js';
@@ -32,85 +41,7 @@ export function registerSessionRoutes(api: ApiRouter) {
     tags,
     auth: 'user',
     response: { status: 200, description: 'Active session', schema: ActiveSessionResponse },
-    handler: async (ctx) => {
-      const { getDb } = await import('../../db/client.js');
-      const db = getDb();
-      const { usageSessions, checkIns } = await import('../../db/schema/sessions.js');
-            const { eq, and, isNull, sql } = await import('drizzle-orm');
-      
-      const serverNow = new Date();
-      const businessDate = serverNow.toISOString().split('T')[0] as string;
-      
-      // Get active session
-      const [session] = await db
-        .select()
-        .from(usageSessions)
-        .where(and(eq(usageSessions.userId, ctx.auth!.user.id), eq(usageSessions.status, 'ACTIVE')));
-      
-      let todayCheckIn = null;
-      if (session) {
-        const [checkIn] = await db
-          .select()
-          .from(checkIns)
-          .where(and(eq(checkIns.usageSessionId, session.id), eq(checkIns.businessDate, businessDate)));
-        todayCheckIn = checkIn || null;
-      }
-
-      
-      let mappedSession = null;
-      if (session) {
-        const plan = session.planSnapshot as any;
-        const now = serverNow.getTime();
-        const expiresAtMs = session.expiresAt ? session.expiresAt.getTime() : null;
-        let effectiveStatus = session.status;
-        if (effectiveStatus === 'ACTIVE' && expiresAtMs && now > expiresAtMs) {
-          effectiveStatus = 'EXPIRED';
-        }
-        
-        const attendingToday = !!todayCheckIn;
-        
-        const progress = {
-          kind: plan.durationUnit === 'HOURS' ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
-          daysUsed: session.daysUsed,
-          daysTotal: plan.durationUnit === 'DAYS' ? plan.durationValue : null,
-          daysRemaining: plan.durationUnit === 'DAYS' ? Math.max(0, plan.durationValue - (session.daysUsed || 0)) : null,
-          remainingSeconds: expiresAtMs ? Math.max(0, Math.floor((expiresAtMs - now) / 1000)) : null,
-          attendingToday,
-          displayText: plan.durationUnit === 'HOURS' ? 'Hourly session' : `Day ${session.daysUsed || 1} of ${plan.durationValue}`,
-        };
-
-        mappedSession = {
-          id: session.id,
-          status: session.status,
-          effectiveStatus,
-          plan,
-          planSnapshot: plan,
-                    purchaseId: session.purchaseSessionId,
-          startedAt: session.startedAt.toISOString(),
-          startBusinessDate: session.startBusinessDate,
-          expiresAt: session.expiresAt?.toISOString() ?? null,
-          currentAccessEndsAt: todayCheckIn?.accessEndsAt?.toISOString() ?? session.expiresAt?.toISOString() ?? null,
-          shortenedFromMinutes: session.shortenedFromMinutes ?? null,
-          terminatedAt: session.terminatedAt?.toISOString() ?? null,
-          terminationReason: session.terminationReason ?? null,
-          progress,
-        };
-      }
-
-      return {
-        serverNow: serverNow.toISOString(),
-        session: mappedSession,
-        todayCheckIn: todayCheckIn ? {
-          id: todayCheckIn.id,
-          usageSessionId: todayCheckIn.usageSessionId,
-          businessDate: todayCheckIn.businessDate,
-          checkedInAt: todayCheckIn.checkedInAt.toISOString(),
-          accessEndsAt: todayCheckIn.accessEndsAt.toISOString(),
-          closingAt: todayCheckIn.closingAt.toISOString(),
-        } : null,
-        unusedVoucherCount: 0,
-      } as any;
-    }
+    handler: async ({ auth }) => myActiveSession(auth!.user.id),
   });
 
   api.route({
@@ -122,58 +53,8 @@ export function registerSessionRoutes(api: ApiRouter) {
     auth: 'user',
     query: ListMySessionsQuery,
     response: { status: 200, description: 'Sessions', schema: page(UsageSession) },
-    handler: async (ctx) => {
-      const { getDb } = await import('../../db/client.js');
-      const db = getDb();
-      const { usageSessions } = await import('../../db/schema/sessions.js');
-      const { eq, desc } = await import('drizzle-orm');
-
-      const rows = await db
-        .select()
-        .from(usageSessions)
-        .where(eq(usageSessions.userId, ctx.auth!.user.id))
-        .orderBy(desc(usageSessions.startedAt));
-
-      return {
-        items: rows.map((s) => {
-          const plan = s.planSnapshot as any;
-          const now = new Date().getTime();
-          const expiresAtMs = s.expiresAt ? s.expiresAt.getTime() : null;
-          let effectiveStatus = s.status;
-          if (effectiveStatus === 'ACTIVE' && expiresAtMs && now > expiresAtMs) {
-            effectiveStatus = 'EXPIRED';
-          }
-          const progress = {
-            kind: plan.durationUnit === 'HOURS' ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
-            daysUsed: s.daysUsed,
-            daysTotal: plan.durationUnit === 'DAYS' ? plan.durationValue : null,
-            daysRemaining: plan.durationUnit === 'DAYS' ? Math.max(0, plan.durationValue - (s.daysUsed || 0)) : null,
-            remainingSeconds: expiresAtMs ? Math.max(0, Math.floor((expiresAtMs - now) / 1000)) : null,
-            attendingToday: false,
-            displayText: plan.durationUnit === 'HOURS' ? 'Hourly session' : `Day ${s.daysUsed || 1} of ${plan.durationValue}`,
-          };
-          return {
-            id: s.id,
-            status: s.status,
-            effectiveStatus,
-            plan,
-            planSnapshot: plan,
-                        purchaseId: s.purchaseSessionId,
-            startedAt: s.startedAt.toISOString(),
-            startBusinessDate: s.startBusinessDate,
-            expiresAt: s.expiresAt?.toISOString() ?? null,
-            currentAccessEndsAt: s.expiresAt?.toISOString() ?? null,
-            shortenedFromMinutes: s.shortenedFromMinutes ?? null,
-            terminatedAt: s.terminatedAt?.toISOString() ?? null,
-            terminationReason: s.terminationReason ?? null,
-            progress,
-          };
-        }),
-        total: rows.length,
-        page: 1,
-        pageSize: rows.length,
-      } as any;
-    },
+    handler: async ({ query, auth }) =>
+      page(UsageSession).parse(await listSessions(query, 'mine', auth!.user.id)),
   });
 }
 
@@ -193,6 +74,7 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     params: CheckInLookupParams,
     response: { status: 200, description: 'Check-in details', schema: CheckInDetails },
     errors: ['NOT_FOUND'],
+    handler: async ({ params }) => CheckInDetails.parse(await checkInDetails(params.purchaseId)),
   });
 
   api.route({
@@ -201,7 +83,7 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     operationId: 'confirmAndCheckIn',
     summary: 'Verify payment, start session and record first attendance',
     description: [
-      'All-or-nothing (§10.2): purchase → VERIFIED → REDEEMED, usage session created, first check-in, audit entry and activation email.',
+      'All-or-nothing (§10.2): payment order verified, usage session created, first check-in, audit entry and activation email.',
       'Rechecks everything at commit: account status, latest receipt, amount, payment reference reuse, opening hours, active session and the shortened-time acknowledgement.',
       'Repeating a completed activation returns the existing result with `alreadyActivated: true`.',
     ].join('\n\n'),
@@ -216,11 +98,12 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
       'RECEIPT_CHANGED',
       'PAYMENT_AMOUNT_MISMATCH',
       'PAYMENT_ALREADY_USED',
-                  'USER_HAS_ACTIVE_SESSION',
+      'USER_HAS_ACTIVE_SESSION',
       'OUTSIDE_OPENING_HOURS',
       'INSUFFICIENT_TIME_BEFORE_CLOSING',
       'INVALID_STATE',
     ],
+    handler: async (ctx) => ConfirmAndCheckInResult.parse(await confirmCheckIn(ctx)),
   });
 
   api.route({
@@ -246,6 +129,7 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
       'SESSION_TERMINATED',
       'OUTSIDE_OPENING_HOURS',
     ],
+    handler: async (ctx) => CheckInExistingResult.parse(await checkInExisting(ctx)),
   });
 
   api.route({
@@ -257,70 +141,7 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     auth: 'admin',
     query: AdminListActiveSessionsQuery,
     response: { status: 200, description: 'Active sessions', schema: page(AdminSession) },
-    handler: async (ctx) => {
-      const { getDb } = await import('../../db/client.js');
-      const db = getDb();
-      const { usageSessions } = await import('../../db/schema/sessions.js');
-      const { users } = await import('../../db/schema/users.js');
-      const { eq, desc } = await import('drizzle-orm');
-
-      const rows = await db
-        .select({
-          session: usageSessions,
-          user: users,
-        })
-        .from(usageSessions)
-        .leftJoin(users, eq(users.id, usageSessions.userId))
-        .where(eq(usageSessions.status, 'ACTIVE'))
-        .orderBy(desc(usageSessions.startedAt));
-
-      const now = Date.now();
-
-      const items = rows.map(({ session: s, user }) => {
-        const plan = s.planSnapshot as any;
-        const expiresAtMs = s.expiresAt ? s.expiresAt.getTime() : null;
-        let effectiveStatus = s.status;
-        if (effectiveStatus === 'ACTIVE' && expiresAtMs && now > expiresAtMs) {
-          effectiveStatus = 'EXPIRED';
-        }
-        const progress = {
-          kind: plan.durationUnit === 'HOURS' ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
-          daysUsed: s.daysUsed,
-          daysTotal: plan.durationUnit === 'DAYS' ? plan.durationValue : null,
-          daysRemaining: plan.durationUnit === 'DAYS' ? Math.max(0, plan.durationValue - (s.daysUsed || 0)) : null,
-          remainingSeconds: expiresAtMs ? Math.max(0, Math.floor((expiresAtMs - now) / 1000)) : null,
-          attendingToday: true,
-          displayText: plan.durationUnit === 'HOURS' ? 'Hourly session' : `Day ${s.daysUsed || 1} of ${plan.durationValue}`,
-        };
-
-        return {
-          id: s.id,
-          status: s.status,
-          effectiveStatus,
-          plan,
-          purchaseId: s.purchaseSessionId,
-          startedAt: s.startedAt.toISOString(),
-          startBusinessDate: s.startBusinessDate,
-          expiresAt: s.expiresAt?.toISOString() ?? null,
-          currentAccessEndsAt: s.expiresAt?.toISOString() ?? null,
-          shortenedFromMinutes: s.shortenedFromMinutes ?? null,
-          terminatedAt: s.terminatedAt?.toISOString() ?? null,
-          terminationReason: s.terminationReason ?? null,
-          progress,
-          customer: user ? {
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            phone: user.phone,
-          } : { id: s.userId, name: 'Unknown', email: 'unknown', phone: 'Unknown' },
-        };
-      });
-
-      return {
-        items,
-        nextCursor: null,
-      } as any;
-    },
+    handler: async ({ query }) => page(AdminSession).parse(await listSessions(query, 'active')),
   });
 
   api.route({
@@ -330,7 +151,11 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     summary: 'Verified purchases awaiting check-in',
     tags,
     auth: 'admin',
-    response: { status: 200, description: 'Pending sessions', schema: z.object({ items: z.array(z.any()) }) },
+    response: {
+      status: 200,
+      description: 'Pending sessions',
+      schema: z.object({ items: z.array(z.any()) }),
+    },
     handler: async (ctx) => {
       const { getDb } = await import('../../db/client.js');
       const db = getDb();
@@ -356,12 +181,14 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
         purchaseId: p.id,
         status: 'pending',
         userId: p.userId,
-        customer: user ? {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          phone: user.phone,
-        } : { id: p.userId, name: 'Unknown', email: 'unknown', phone: 'Unknown' },
+        customer: user
+          ? {
+              id: user.id,
+              name: user.name,
+              email: user.email,
+              phone: user.phone,
+            }
+          : { id: p.userId, name: 'Unknown', email: 'unknown', phone: 'Unknown' },
         plan: p.planSnapshot,
         paymentReference: p.paymentReference,
         expectedAmountKobo: p.expectedAmountKobo,
@@ -380,89 +207,31 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     summary: 'Check in a customer with a verified purchase',
     tags,
     auth: 'admin',
-    body: z.object({ purchaseId: Id }),
-    response: { status: 200, description: 'Checked in', schema: z.object({ success: z.boolean(), session: z.any() }) },
-    handler: async (ctx) => {
-      const { getDb } = await import('../../db/client.js');
-      const db = getDb();
-      const { purchaseSessions } = await import('../../db/schema/purchases.js');
-      const { usageSessions, checkIns } = await import('../../db/schema/sessions.js');
-      const { users } = await import('../../db/schema/users.js');
-      const { eq, and } = await import('drizzle-orm');
-      const { AppError } = await import('../../lib/errors.js');
-
-      const purchaseId = ctx.body.purchaseId;
-
-      const [purchase] = await db
-        .select()
-        .from(purchaseSessions)
-        .where(eq(purchaseSessions.id, purchaseId));
-
-      if (!purchase) throw new AppError('NOT_FOUND', 'Purchase not found');
-      if (purchase.status !== 'VERIFIED') throw new AppError('INVALID_STATE', 'Payment is not verified');
-
-      const [existingSession] = await db
-        .select()
-        .from(usageSessions)
-        .where(eq(usageSessions.purchaseSessionId, purchase.id));
-
-      if (existingSession) {
-        return { success: true, session: existingSession, message: 'Already checked in' } as any;
-      }
-
-      // Expire past active sessions or reject if active
-      const existingActives = await db
-        .select()
-        .from(usageSessions)
-        .where(and(eq(usageSessions.userId, purchase.userId), eq(usageSessions.status, 'ACTIVE')));
-
-      for (const act of existingActives) {
-        if (act.expiresAt && act.expiresAt.getTime() < Date.now()) {
-          await db.update(usageSessions).set({ status: 'EXPIRED' }).where(eq(usageSessions.id, act.id));
-        } else {
-          throw new AppError('INVALID_STATE', 'Customer already has an active session.');
-        }
-      }
-
-      const plan = purchase.planSnapshot as any;
-      const startedAt = new Date();
-      const startBusinessDate = startedAt.toISOString().split('T')[0] as string;
-
-      let expiresAt: Date | null = null;
-      if (plan.durationUnit === 'HOURS') {
-        expiresAt = new Date(startedAt.getTime() + (plan.durationValue || 1) * 60 * 60 * 1000);
-      } else if (plan.durationUnit === 'DAYS' && plan.durationValue === 1) {
-        expiresAt = new Date(startedAt.getTime() + 24 * 60 * 60 * 1000);
-      }
-
-      let checkedInBy = purchase.userId;
-      if (ctx.auth?.user?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ctx.auth.user.id)) {
-        const [adminUser] = await db.select({ id: users.id }).from(users).where(eq(users.id, ctx.auth.user.id));
-        if (adminUser) checkedInBy = adminUser.id;
-      }
-
-      const [session] = await db.insert(usageSessions).values({
-        userId: purchase.userId,
-        purchaseSessionId: purchase.id,
-        planSnapshot: purchase.planSnapshot,
-        status: 'ACTIVE',
-        startedAt,
-        startBusinessDate,
-        expiresAt,
-        daysUsed: 1,
-      }).returning();
-
-      await db.insert(checkIns).values({
-        usageSessionId: session!.id,
-        businessDate: startBusinessDate,
-        checkedInAt: startedAt,
-        checkedInBy,
-        accessEndsAt: expiresAt || new Date(startedAt.getTime() + 24 * 60 * 60 * 1000),
-        closingAt: new Date(startedAt.getTime() + 24 * 60 * 60 * 1000),
-      });
-
-      return { success: true, session } as any;
+    body: z.object({
+      purchaseId: Id,
+      acknowledgedShortenedMinutes: z.int().nonnegative().optional(),
+    }),
+    errors: [
+      'NOT_FOUND',
+      'INVALID_STATE',
+      'ACCOUNT_INACTIVE',
+      'OUTSIDE_OPENING_HOURS',
+      'USER_HAS_ACTIVE_SESSION',
+      'INSUFFICIENT_TIME_BEFORE_CLOSING',
+      'SESSION_EXPIRED',
+      'SESSION_TERMINATED',
+    ],
+    response: {
+      status: 200,
+      description: 'Checked in',
+      schema: z.object({ success: z.boolean(), session: z.any() }),
     },
+    handler: async (ctx) =>
+      checkInPurchase(
+        ctx.body.purchaseId,
+        ctx.auth!.user.id,
+        ctx.body.acknowledgedShortenedMinutes,
+      ),
   });
 
   api.route({
@@ -474,6 +243,7 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     auth: 'admin',
     query: AdminListPastSessionsQuery,
     response: { status: 200, description: 'Past sessions', schema: page(AdminSession) },
+    handler: async ({ query }) => page(AdminSession).parse(await listSessions(query, 'past')),
   });
 
   api.route({
@@ -486,6 +256,8 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     params: IdParams,
     response: { status: 200, description: 'Session', schema: AdminSessionDetail },
     errors: ['NOT_FOUND'],
+    handler: async ({ params }) =>
+      AdminSessionDetail.parse(await adminSession(params.id, undefined, true)),
   });
 
   api.route({
@@ -499,35 +271,13 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     idempotent: true,
     params: IdParams,
     body: TerminateSessionBody,
-    response: { status: 200, description: 'Terminated', schema: z.object({ success: z.boolean() }).passthrough() },
-    errors: ['NOT_FOUND', 'INVALID_STATE'],
-    handler: async (ctx) => {
-      const { getDb } = await import('../../db/client.js');
-      const db = getDb();
-      const { usageSessions } = await import('../../db/schema/sessions.js');
-      const { users } = await import('../../db/schema/users.js');
-      const { eq } = await import('drizzle-orm');
-      const { AppError } = await import('../../lib/errors.js');
-
-      const sessionId = ctx.params.id;
-      const [session] = await db.select().from(usageSessions).where(eq(usageSessions.id, sessionId));
-      if (!session) throw new AppError('NOT_FOUND', 'Session not found');
-
-      let terminatedBy: string | null = null;
-      if (ctx.auth?.user?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ctx.auth.user.id)) {
-        const [adminUser] = await db.select({ id: users.id }).from(users).where(eq(users.id, ctx.auth.user.id));
-        if (adminUser) terminatedBy = adminUser.id;
-      }
-
-      await db.update(usageSessions).set({
-        status: 'TERMINATED',
-        terminatedAt: new Date(),
-        terminatedBy,
-        terminationReason: ctx.body?.reason ?? 'Checked out by front desk',
-      }).where(eq(usageSessions.id, sessionId));
-
-      return { success: true } as any;
+    response: {
+      status: 200,
+      description: 'Terminated',
+      schema: z.object({ success: z.boolean() }).passthrough(),
     },
+    errors: ['NOT_FOUND', 'INVALID_STATE'],
+    handler: terminateSession,
   });
 
   api.route({
@@ -540,5 +290,6 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     auth: 'admin',
     query: TodayCheckInsQuery,
     response: { status: 200, description: 'Check-ins', schema: page(TodayCheckIn) },
+    handler: async ({ query }) => todayCheckIns(query),
   });
 }

@@ -122,7 +122,7 @@
       "get": {
         "operationId": "runCron",
         "summary": "Scheduled maintenance (Vercel Cron)",
-        "description": "Retries due notification jobs, expires sessions past their deadline, and removes expired request keys, rate-limit windows and unclaimed uploads. Authenticated with `Authorization: Bearer $CRON_SECRET`.\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Retries due notification jobs, expires sessions past their deadline, and removes expired request keys, rate-limit windows and unclaimed uploads. Authenticated with `Authorization: Bearer $CRON_SECRET`.",
         "tags": [
           "System"
         ],
@@ -150,6 +150,9 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "notificationsDeferred": {
+                      "type": "boolean"
+                    },
                     "sessionsExpired": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -164,14 +167,21 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "uploadCleanupFailed": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
                     "notificationsSent",
                     "notificationsFailed",
+                    "notificationsDeferred",
                     "sessionsExpired",
                     "requestKeysDeleted",
-                    "uploadsCleaned"
+                    "uploadsCleaned",
+                    "uploadCleanupFailed"
                   ],
                   "additionalProperties": false
                 }
@@ -180,16 +190,6 @@
           },
           "401": {
             "description": "Error codes: UNAUTHENTICATED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -240,10 +240,8 @@
             "name": "returnPath",
             "schema": {
               "type": "string",
-              "maxLength": 200,
-              "format": "starts_with",
-              "pattern": "^\\/.*",
-              "description": "Relative path on the web app; must be on the configured allowlist"
+              "maxLength": 1000,
+              "description": "Relative path or absolute URL on an allowed web origin"
             }
           }
         ],
@@ -424,6 +422,89 @@
           },
           "403": {
             "description": "Error codes: ACCOUNT_INACTIVE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/email-change/confirm": {
+      "post": {
+        "operationId": "confirmEmailChange",
+        "summary": "Verify a pending email change",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Email verified; previous logins revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "accepted"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error codes: AUTH_CHALLENGE_INVALID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
             "content": {
               "application/json": {
                 "schema": {
@@ -797,7 +878,7 @@
       "post": {
         "operationId": "checkoutPlanPurchases",
         "summary": "Checkout multiple plan purchases with receipt upload in one atomic action",
-        "description": "Atomically creates purchase sessions with status PENDING_VERIFICATION and saves the uploaded receipt.",
+        "description": "Atomically creates purchase sessions with status PENDING_VERIFICATION and stores the receipt and its metadata. The receipt is stored privately before the order commits.",
         "tags": [
           "Purchases"
         ],
@@ -889,7 +970,17 @@
             }
           },
           "409": {
-            "description": "Error codes: PLAN_UNAVAILABLE, IDEMPOTENCY_KEY_REUSED",
+            "description": "Error codes: PLAN_UNAVAILABLE, INVALID_STATE, IDEMPOTENCY_KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Error codes: PAYLOAD_TOO_LARGE",
             "content": {
               "application/json": {
                 "schema": {
@@ -915,7 +1006,7 @@
       "post": {
         "operationId": "uploadPlanPurchaseReceipt",
         "summary": "Submit (or replace) the uploaded receipt via multipart/form-data",
-        "description": "Uploads a receipt image directly to the API.\n\nOn the first receipt: the purchase becomes PENDING_VERIFICATION and one UNUSED voucher is issued in the same transaction (§3.2). Later receipts add versions and keep the voucher code (§3.3).",
+        "description": "Uploads a receipt image directly to the API.\n\nThe first receipt moves the order to PENDING_VERIFICATION. Later receipts add versions across the order.",
         "tags": [
           "Purchases"
         ],
@@ -952,7 +1043,7 @@
         ],
         "responses": {
           "201": {
-            "description": "Receipt saved; voucher issued or unchanged",
+            "description": "Receipt stored",
             "content": {
               "application/json": {
                 "schema": {
@@ -1167,7 +1258,6 @@
       "get": {
         "operationId": "getMyPurchaseSession",
         "summary": "One of my purchases, with receipt history",
-        "description": "_Status: not implemented yet (returns 501)._",
         "tags": [
           "Purchases"
         ],
@@ -1241,16 +1331,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -1259,7 +1339,6 @@
       "get": {
         "operationId": "getMyReceiptUrl",
         "summary": "Download link for one of my receipts",
-        "description": "_Status: not implemented yet (returns 501)._",
         "tags": [
           "Purchases"
         ],
@@ -1339,16 +1418,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -1745,7 +1814,7 @@
       "post": {
         "operationId": "addUser",
         "summary": "Create a customer account",
-        "description": "Always creates a USER. Admin roles are provisioned via the restricted seed process (§2.2). The customer claims the account by verifying the email.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Always creates a USER. Admin roles are provisioned via the restricted seed process (§2.2). The customer claims the account by verifying the email.\n\n**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -1840,16 +1909,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -1858,7 +1917,7 @@
       "get": {
         "operationId": "getUser",
         "summary": "Get a customer",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -1932,23 +1991,13 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       },
       "patch": {
         "operationId": "updateUser",
         "summary": "Update customer profile fields",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -2067,16 +2116,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -2085,7 +2124,7 @@
       "post": {
         "operationId": "suspendUser",
         "summary": "Suspend: block login and check-in",
-        "description": "Revokes all logins. Usage deadlines keep running; terminate the session separately if needed (§9.1).\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Revokes all logins. Usage deadlines keep running; terminate the session separately if needed (§9.1).\n\n**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -2190,16 +2229,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -2208,7 +2237,7 @@
       "post": {
         "operationId": "reactivateUser",
         "summary": "Restore access",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -2313,16 +2342,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -2331,7 +2350,7 @@
       "post": {
         "operationId": "deleteUser",
         "summary": "Deactivate (the spec's deleteUser)",
-        "description": "Revokes login access and keeps every referenced record.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Revokes login access and keeps every referenced record.\n\n**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -2429,16 +2448,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -2649,8 +2658,15 @@
                   },
                   "dayCountingMode": {
                     "description": "Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.",
-                    "type": "string",
-                    "const": "ATTENDANCE_DAYS"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "ATTENDANCE_DAYS"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -2731,7 +2747,7 @@
       "get": {
         "operationId": "adminGetPlan",
         "summary": "Get a plan",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Plans & perks"
         ],
@@ -2805,16 +2821,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       },
@@ -2857,16 +2863,6 @@
                     "minLength": 2,
                     "maxLength": 80
                   },
-                  "type": {
-                    "default": "BASIC",
-                    "type": "string",
-                    "enum": [
-                      "BASIC",
-                      "VIP",
-                      "CONFERENCE",
-                      "ADDON"
-                    ]
-                  },
                   "priceKobo": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
@@ -2884,8 +2880,24 @@
                   },
                   "dayCountingMode": {
                     "description": "Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "ATTENDANCE_DAYS"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": {
                     "type": "string",
-                    "const": "ATTENDANCE_DAYS"
+                    "enum": [
+                      "BASIC",
+                      "VIP",
+                      "CONFERENCE",
+                      "ADDON"
+                    ]
                   }
                 }
               }
@@ -3519,7 +3531,7 @@
       "get": {
         "operationId": "getPurchaseSession",
         "summary": "Purchase detail with receipt history and review",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Purchases"
         ],
@@ -3593,16 +3605,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -3611,7 +3613,7 @@
       "get": {
         "operationId": "getReceiptUrl",
         "summary": "Download link for a receipt",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Purchases"
         ],
@@ -3698,16 +3700,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -3716,7 +3708,7 @@
       "post": {
         "operationId": "rejectPurchase",
         "summary": "Reject a pending purchase",
-        "description": "Revokes the unused voucher, saves the reason and queues the customer email with support contacts (§3.7).\n\n**Admin only.**",
+        "description": "Rejects all pending items in the payment order and saves the customer-facing reason.\n\n**Admin only.**",
         "tags": [
           "Admin · Purchases"
         ],
@@ -3818,7 +3810,7 @@
             }
           },
           "409": {
-            "description": "Error codes: INVALID_STATE, RECEIPT_CHANGED, IDEMPOTENCY_KEY_REUSED",
+            "description": "Error codes: INVALID_STATE, RECEIPT_CHANGED, PAYMENT_ALREADY_USED, IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {
@@ -3844,7 +3836,7 @@
       "post": {
         "operationId": "verifyPurchase",
         "summary": "Verify and approve a pending purchase",
-        "description": "Marks the purchase as verified and activates the voucher.\n\n**Admin only.**",
+        "description": "Marks every item in the payment order as verified.\n\n**Admin only.**",
         "tags": [
           "Admin · Purchases"
         ],
@@ -3894,7 +3886,9 @@
                     "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
                   },
                   "verifiedPaymentReference": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 100
                   }
                 }
               }
@@ -3943,7 +3937,7 @@
             }
           },
           "409": {
-            "description": "Error codes: INVALID_STATE, RECEIPT_CHANGED, IDEMPOTENCY_KEY_REUSED",
+            "description": "Error codes: INVALID_STATE, RECEIPT_CHANGED, PAYMENT_ALREADY_USED, IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {
@@ -3969,7 +3963,7 @@
       "get": {
         "operationId": "getCheckInDetails",
         "summary": "First check-in screen: payment evidence, eligibility, proposed access",
-        "description": "Read-only. Also used for returning customers: if the purchase is already activated, `activeSession` points at the session to check into.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Read-only. Also used for returning customers: if the purchase is already activated, `activeSession` points at the session to check into.\n\n**Admin only.**",
         "tags": [
           "Admin · Check-in"
         ],
@@ -4043,16 +4037,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -4061,7 +4045,7 @@
       "post": {
         "operationId": "confirmAndCheckIn",
         "summary": "Verify payment, start session and record first attendance",
-        "description": "All-or-nothing (§10.2): purchase → VERIFIED → REDEEMED, usage session created, first check-in, audit entry and activation email.\n\nRechecks everything at commit: account status, latest receipt, amount, payment reference reuse, opening hours, active session and the shortened-time acknowledgement.\n\nRepeating a completed activation returns the existing result with `alreadyActivated: true`.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "All-or-nothing (§10.2): payment order verified, usage session created, first check-in, audit entry and activation email.\n\nRechecks everything at commit: account status, latest receipt, amount, payment reference reuse, opening hours, active session and the shortened-time acknowledgement.\n\nRepeating a completed activation returns the existing result with `alreadyActivated: true`.\n\n**Admin only.**",
         "tags": [
           "Admin · Check-in"
         ],
@@ -4197,16 +4181,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -4215,7 +4189,7 @@
       "post": {
         "operationId": "checkInExistingSession",
         "summary": "Record today's attendance on an existing session",
-        "description": "Idempotent per WAT date: a repeat arrival returns the existing record without using another day (§3.6, §4.5).\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Idempotent per WAT date: a repeat arrival returns the existing record without using another day (§3.6, §4.5).\n\n**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -4303,16 +4277,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -4550,6 +4514,11 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                     "description": "Opaque identifier",
                     "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+                  },
+                  "acknowledgedShortenedMinutes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -4601,6 +4570,26 @@
               }
             }
           },
+          "404": {
+            "description": "Error codes: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: INVALID_STATE, OUTSIDE_OPENING_HOURS, USER_HAS_ACTIVE_SESSION, INSUFFICIENT_TIME_BEFORE_CLOSING, SESSION_EXPIRED, SESSION_TERMINATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
             "content": {
@@ -4618,7 +4607,7 @@
       "get": {
         "operationId": "listPastSessions",
         "summary": "Expired and terminated sessions",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -4784,16 +4773,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -4802,7 +4781,7 @@
       "get": {
         "operationId": "getSession",
         "summary": "Session detail: terms, payment links, attendance dates",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -4876,16 +4855,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -4929,6 +4898,24 @@
             "description": "Unique per logical write; retries reuse it (§7)"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500,
+                    "description": "Required reason, kept in the audit log"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Terminated",
@@ -5006,7 +4993,7 @@
       "get": {
         "operationId": "listTodayCheckIns",
         "summary": "Today's attendance (WAT)",
-        "description": "A record of arrivals; not a live occupancy count (§2.1).\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "A record of arrivals; not a live occupancy count (§2.1).\n\n**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -5136,16 +5123,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {

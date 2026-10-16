@@ -43,6 +43,13 @@
       "when": 1791866288289,
       "tag": "0005_organic_risque",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1792130155328,
+      "tag": "0006_complete-main-workflows",
+      "breakpoints": true
     }
   ]
 }

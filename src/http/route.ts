@@ -1,3 +1,4 @@
+import { scheduleNotifications } from '../modules/notifications/background.js';
 import type { NextFunction, Request, Response, Router } from 'express';
 import { z } from 'zod';
 import type {
@@ -145,12 +146,14 @@ export class ApiRouter {
         // Parsing strips unknown keys, so internal columns (hashes, ciphertexts) cannot leak.
         try {
           res.status(def.response.status).json(def.response.schema.parse(result));
+          if (def.method !== 'get') scheduleNotifications();
         } catch (error) {
           console.error(`[Zod Response Error in ${def.operationId}]:`, error);
           throw error;
         }
       } else {
         res.status(def.response.status).end();
+        if (def.method !== 'get') scheduleNotifications();
       }
     };
 

@@ -81,8 +81,6 @@ export const authSessions = pgTable(
   ],
 );
 
-
-
 /** §6.2 — short-lived OAuth state (serverless: no in-memory store). */
 export const oauthStates = pgTable(
   'oauth_states',
@@ -110,4 +108,16 @@ export const emailVerifications = pgTable('email_verifications', {
   /** Raw provider response, for support debugging. */
   result: jsonb('result').notNull(),
   checkedAt: tsz('checked_at').notNull().defaultNow(),
+});
+
+/** New email stays pending until possession is proved; old credentials are then revoked. */
+export const pendingEmailChanges = pgTable('pending_email_changes', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  email: text('email').notNull(),
+  emailNormalized: text('email_normalized').notNull().unique(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: tsz('expires_at').notNull(),
+  createdAt: createdAt(),
 });

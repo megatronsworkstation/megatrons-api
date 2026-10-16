@@ -31,3 +31,4 @@ jobs:
       - run: npm run openapi:check
       - run: npm test
       - run: npm run test:tz
+      - run: npm run test:e2e

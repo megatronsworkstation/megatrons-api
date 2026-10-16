@@ -1,0 +1,21 @@
+
+> megatrons-api@0.1.0 test:tz
+> TZ=America/New_York vitest run tests/time.test.ts && TZ=Asia/Tokyo vitest run tests/time.test.ts
+
+
+ RUN  v5.0.3 /Users/digitaldrreamer/Documents/Projects/megatron/megatrons-api
+
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  02:08:35
+   Duration  776ms (import 47%, transform 24%, tests 21%, setup 5%, worker 3%)
+
+
+ RUN  v5.0.3 /Users/digitaldrreamer/Documents/Projects/megatron/megatrons-api
+
+
+ Test Files  1 passed (1)
+      Tests  8 passed (8)
+   Start at  15:08:36
+   Duration  917ms (import 43%, transform 31%, tests 16%, setup 7%, worker 3%)
