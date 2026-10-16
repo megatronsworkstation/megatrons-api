@@ -501,8 +501,14 @@ async function run() {
     assert.equal(formerScaffoldCoverage.length, 18);
     const report = {
       date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date()),
-      baseCommit: execFileSync('git', ['rev-parse', 'main'], { encoding: 'utf8' }).trim(),
-      branch: execFileSync('git', ['branch', '--show-current'], { encoding: 'utf8' }).trim(),
+      baseCommit:
+        process.env.E2E_BASE_COMMIT ||
+        gitOutput('rev-parse', '--verify', 'main') ||
+        gitOutput('rev-parse', '--verify', 'origin/main'),
+      branch:
+        process.env.GITHUB_HEAD_REF ||
+        process.env.GITHUB_REF_NAME ||
+        gitOutput('branch', '--show-current'),
       runtime: process.version,
       checksPassed: checks.length,
       checks,
@@ -540,5 +546,18 @@ async function run() {
     await pool?.end();
     await adminDb.query(`drop database if exists "${name}" with (force)`);
     await adminDb.end();
+  }
+}
+
+function gitOutput(...args) {
+  try {
+    return (
+      execFileSync('git', args, {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim() || null
+    );
+  } catch {
+    return null;
   }
 }
