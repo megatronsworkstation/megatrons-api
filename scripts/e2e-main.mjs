@@ -544,8 +544,23 @@ async function run() {
     await mail?.close();
     await closeDb?.();
     await pool?.end();
-    await adminDb.query(`drop database if exists "${name}" with (force)`);
-    await adminDb.end();
+    try {
+      // A pool can resolve end() before Postgres has processed every socket's termination.
+      // Wait for disconnection so database removal cannot interrupt a closing idle client.
+      const deadline = Date.now() + 5_000;
+      while (true) {
+        const { rows } = await adminDb.query(
+          'select count(*)::int as connections from pg_stat_activity where datname = $1',
+          [name],
+        );
+        if (rows[0].connections === 0) break;
+        assert.ok(Date.now() < deadline, 'E2E database connections did not close before cleanup');
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      await adminDb.query(`drop database if exists "${name}"`);
+    } finally {
+      await adminDb.end();
+    }
   }
 }
 
