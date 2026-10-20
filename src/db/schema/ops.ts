@@ -130,3 +130,29 @@ export const adminEvents = pgTable(
     index('admin_events_tx_idx').on(t.txId, t.id),
   ],
 );
+
+/**
+ * Event log behind the customer SSE stream. Scoped to userId.
+ * Written in the same transaction as the action they describe.
+ */
+export const customerEvents = pgTable(
+  'customer_events',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    txId: bigint('tx_id', { mode: 'number' })
+      .notNull()
+      .default(sql`(pg_current_xact_id()::text)::bigint`),
+    type: text('type').notNull(),
+    /** Small payload: ids, plan details, status changes and display fields only. */
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('customer_events_user_created_idx').on(t.userId, t.createdAt),
+    index('customer_events_user_tx_idx').on(t.userId, t.txId, t.id),
+  ],
+);
+
