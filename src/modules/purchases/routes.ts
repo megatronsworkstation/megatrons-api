@@ -305,9 +305,18 @@ export function registerPurchaseRoutes(api: ApiRouter) {
             });
           }
         }
+
+        const { emitAdminEvent } = await import('../../lib/events.js');
+        await emitAdminEvent(tx, 'PURCHASE_SUBMITTED', {
+          paymentReference,
+          userId: ctx.auth!.user.id,
+          expectedAmountKobo: totalExpectedAmountKobo,
+          itemsCount: createdPurchases.length,
+        });
       });
 
       return {
+
         paymentReference,
         totalAmountKobo: totalExpectedAmountKobo,
         paymentInstructions,
@@ -427,8 +436,16 @@ export function registerPurchaseRoutes(api: ApiRouter) {
 
         const [updatedPurchase] = await tx.select().from(purchaseSessions).where(eq(purchaseSessions.id, purchase.id));
         
+        const { emitAdminEvent } = await import('../../lib/events.js');
+        await emitAdminEvent(tx, isFirstReceipt ? 'PURCHASE_SUBMITTED' : 'RECEIPT_REPLACED', {
+          purchaseId: purchase.id,
+          paymentReference: purchase.paymentReference,
+          userId: ctx.auth!.user.id,
+        });
+
         return { receipt, isFirstReceipt, updatedPurchase, existingReceipts: [...existingReceipts, receipt!] };
       });
+
 
 
 
@@ -754,8 +771,30 @@ export function registerAdminPurchaseRoutes(api: ApiRouter) {
           reviewedBy: reviewerId,
         }).where(eq(purchaseSessions.paymentReference, p.paymentReference)).returning();
 
-        return updated[0] || p;
+        const rejected = updated[0] || p;
+
+        const { emitCustomerEvent, emitAdminEvent } = await import('../../lib/events.js');
+        await emitCustomerEvent(tx, {
+          userId: p.userId,
+          type: 'PURCHASE_REJECTED',
+          payload: {
+            purchaseId: p.id,
+            paymentReference: p.paymentReference,
+            status: 'REJECTED',
+            reason: ctx.body?.reason ?? 'Invalid receipt',
+            planTitle: (p.planSnapshot as any)?.title || 'Pass',
+          },
+        });
+        await emitAdminEvent(tx, 'PURCHASE_REJECTED', {
+          purchaseId: p.id,
+          paymentReference: p.paymentReference,
+          status: 'REJECTED',
+          reason: ctx.body?.reason,
+        });
+
+        return rejected;
       });
+
 
       return {
         id: purchase.id,
@@ -840,7 +879,25 @@ export function registerAdminPurchaseRoutes(api: ApiRouter) {
           verifiedPaymentReference: ctx.body?.verifiedPaymentReference ?? 'admin-verified',
         }).where(eq(purchaseSessions.paymentReference, purchase.paymentReference)).returning();
         verifiedPurchase = updated[0] || purchase;
+
+        const { emitCustomerEvent, emitAdminEvent } = await import('../../lib/events.js');
+        await emitCustomerEvent(tx, {
+          userId: purchase.userId,
+          type: 'PURCHASE_VERIFIED',
+          payload: {
+            purchaseId: purchase.id,
+            paymentReference: purchase.paymentReference,
+            status: 'VERIFIED',
+            planTitle: (purchase.planSnapshot as any)?.title || 'Pass',
+          },
+        });
+        await emitAdminEvent(tx, 'PURCHASE_VERIFIED', {
+          purchaseId: purchase.id,
+          paymentReference: purchase.paymentReference,
+          status: 'VERIFIED',
+        });
       });
+
 
       // Dummy response matching schema (would normally fetch the full relation)
       return {

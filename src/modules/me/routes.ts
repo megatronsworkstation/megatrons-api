@@ -4,6 +4,7 @@ import { authAccounts, users } from '../../db/schema/index.js';
 import type { ApiRouter } from '../../http/route.js';
 import type { SessionUser } from '../auth/session.js';
 import { Me, UpdateMeBody } from './schemas.js';
+import { registerCustomerEventRoutes } from './events.js';
 
 export async function toMe(user: SessionUser) {
   const providers = await getDb()
@@ -59,4 +60,7 @@ export function registerMeRoutes(api: ApiRouter) {
       return toMe(updated || auth!.user);
     }
   });
+
+  registerCustomerEventRoutes(api);
 }
+

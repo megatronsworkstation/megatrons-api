@@ -461,9 +461,29 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
         closingAt: new Date(startedAt.getTime() + 24 * 60 * 60 * 1000),
       });
 
+      const { emitCustomerEvent, emitAdminEvent } = await import('../../lib/events.js');
+      await emitCustomerEvent(db, {
+        userId: purchase.userId,
+        type: 'SESSION_STARTED',
+        payload: {
+          sessionId: session!.id,
+          purchaseId: purchase.id,
+          status: 'ACTIVE',
+          startedAt: startedAt.toISOString(),
+          expiresAt: expiresAt?.toISOString() ?? null,
+          plan: plan,
+        },
+      });
+      await emitAdminEvent(db, 'SESSION_STARTED', {
+        sessionId: session!.id,
+        userId: purchase.userId,
+        status: 'ACTIVE',
+      });
+
       return { success: true, session } as any;
     },
   });
+
 
   api.route({
     method: 'get',
@@ -526,9 +546,26 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
         terminationReason: ctx.body?.reason ?? 'Checked out by front desk',
       }).where(eq(usageSessions.id, sessionId));
 
+      const { emitCustomerEvent, emitAdminEvent } = await import('../../lib/events.js');
+      await emitCustomerEvent(db, {
+        userId: session.userId,
+        type: 'SESSION_TERMINATED',
+        payload: {
+          sessionId: session.id,
+          status: 'TERMINATED',
+          reason: ctx.body?.reason ?? 'Checked out by front desk',
+        },
+      });
+      await emitAdminEvent(db, 'SESSION_TERMINATED', {
+        sessionId: session.id,
+        userId: session.userId,
+        status: 'TERMINATED',
+      });
+
       return { success: true } as any;
     },
   });
+
 
   api.route({
     method: 'get',

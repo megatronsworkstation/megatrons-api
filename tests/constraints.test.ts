@@ -30,7 +30,6 @@ describe('database constraints', () => {
       .insert(usageSessions)
       .values({
         ...base,
-        voucherId: a.voucher.id,
         purchaseSessionId: a.purchase.id,
         planSnapshot: a.snapshot,
       })
@@ -39,7 +38,6 @@ describe('database constraints', () => {
       .insert(usageSessions)
       .values({
         ...base,
-        voucherId: b.voucher.id,
         purchaseSessionId: b.purchase.id,
         planSnapshot: b.snapshot,
       });
@@ -55,7 +53,6 @@ describe('database constraints', () => {
         .insert(usageSessions)
         .values({
           ...base,
-          voucherId: b.voucher.id,
           purchaseSessionId: b.purchase.id,
           planSnapshot: b.snapshot,
         }),
@@ -70,13 +67,13 @@ describe('database constraints', () => {
       .insert(usageSessions)
       .values({
         userId: user.id,
-        voucherId: voucher.id,
         purchaseSessionId: purchase.id,
         planSnapshot: snapshot,
         startedAt: new Date(),
         startBusinessDate: '2026-10-02',
       })
       .returning();
+
     const row = {
       usageSessionId: session!.id,
       businessDate: '2026-10-02',
