@@ -26,6 +26,14 @@ const BusinessInfo = z
       phone: z.string().optional(),
       whatsapp: z.string().optional(),
     }),
+    paymentDestination: z
+      .object({
+        bankName: z.string(),
+        accountName: z.string(),
+        accountNumber: z.string(),
+      })
+      .nullable()
+      .optional(),
   })
   .meta({ id: 'BusinessInfo' });
 
@@ -42,12 +50,20 @@ function dayHours(date: string) {
 export function businessInfo(now = new Date()) {
   const status = openingStatus(now, config.schedule);
   const today = businessDate(now);
+  const activeDest = config.paymentDestinations.find((d) => d.active) ?? config.paymentDestinations[0];
   return {
     serverNow: now.toISOString(),
     timezone: config.timezone,
     today: { ...dayHours(today), isOpenNow: status.isOpen },
     upcoming: Array.from({ length: 7 }, (_, i) => dayHours(addDays(today, i + 1))),
     support: config.support,
+    paymentDestination: activeDest
+      ? {
+          bankName: activeDest.bankName,
+          accountName: activeDest.accountName,
+          accountNumber: activeDest.accountNumber,
+        }
+      : null,
   };
 }
 

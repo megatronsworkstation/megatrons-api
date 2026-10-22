@@ -11,6 +11,7 @@ import { loadAuth } from './middleware/auth.js';
 import { originCheck } from './middleware/csrf.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
+import { ensureRuntimeConfig } from './config/index.js';
 
 export function createApp() {
   const app = express();
@@ -19,6 +20,10 @@ export function createApp() {
   app.disable('x-powered-by');
   app.set('trust proxy', true); // Vercel sets X-Forwarded-For
   app.set('query parser', 'extended');
+
+  app.use((_req, _res, next) => {
+    void ensureRuntimeConfig().finally(() => next());
+  });
 
   app.use(requestId);
   app.use(

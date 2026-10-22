@@ -62,6 +62,7 @@ export const UsageSession = z
       description: 'Null for attendance-day plans until the final day starts',
     }),
     currentAccessEndsAt: Timestamp.nullable(),
+    todayClosingAt: Timestamp.nullable().optional(),
     shortenedFromMinutes: z.int().nullable(),
     terminatedAt: Timestamp.nullable(),
     terminationReason: z.string().nullable(),
@@ -86,7 +87,10 @@ export const ListMySessionsQuery = PageQuery.extend({
 
 // ---- Admin ----
 
-export const AdminSession = UsageSession.extend({ customer: UserRef }).meta({ id: 'AdminSession' });
+export const AdminSession = UsageSession.extend({
+  customer: UserRef,
+  authorizedBy: z.string().optional(),
+}).meta({ id: 'AdminSession' });
 
 export const AdminSessionDetail = AdminSession.extend({
   checkIns: z.array(CheckIn),
@@ -108,7 +112,7 @@ export const AdminListActiveSessionsQuery = PageQuery.extend({
 });
 
 export const AdminListPastSessionsQuery = AdminListActiveSessionsQuery.extend({
-  status: z.enum(['EXPIRED', 'TERMINATED']).optional(),
+  status: z.enum(['ACTIVE', 'EXPIRED', 'TERMINATED']).optional(),
   startedFrom: BusinessDate.optional(),
   startedTo: BusinessDate.optional(),
 });

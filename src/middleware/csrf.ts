@@ -13,7 +13,11 @@ export function originCheck(req: Request, _res: Response, next: NextFunction) {
   if (SAFE.has(req.method)) return next();
   const origin = req.get('origin');
   if (origin) {
-    if (!env.WEB_ORIGINS.includes(origin)) {
+    const normalizedOrigin = origin.toLowerCase().replace(/\/+$/, '');
+    const isAllowed = env.WEB_ORIGINS.some(
+      (o) => o.toLowerCase().replace(/\/+$/, '') === normalizedOrigin,
+    );
+    if (!isAllowed) {
       throw new AppError('FORBIDDEN', 'Origin not allowed.');
     }
     return next();

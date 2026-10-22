@@ -20,13 +20,22 @@ const EnvSchema = z.object({
   /** Comma-separated browser origins allowed for CORS + CSRF origin checks. */
   WEB_ORIGINS: z
     .string()
-    .default('http://localhost:3000')
-    .transform((v) =>
-      v
+    .default('http://localhost:3000,http://localhost:3001,https://megatrons-app.vercel.app,https://megatrons-admin-app.vercel.app')
+    .transform((v) => {
+      const origins = v
         .split(',')
         .map((s) => s.trim().replace(/\/+$/, ''))
-        .filter(Boolean),
-    ),
+        .filter(Boolean);
+      if (process.env.NODE_ENV !== 'production') {
+        const localDevOrigins = ['http://localhost:3000', 'http://localhost:3001'];
+        for (const loc of localDevOrigins) {
+          if (!origins.some((o) => o.toLowerCase() === loc)) {
+            origins.push(loc);
+          }
+        }
+      }
+      return origins;
+    }),
   COOKIE_DOMAIN: z.string().optional(),
 
   /** Keyed hashing for session tokens, OTPs, magic links, voucher codes. */
