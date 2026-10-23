@@ -211,8 +211,15 @@ export function registerAuthRoutes(api: ApiRouter) {
         // 2. Look up user by email
         const [existingUser] = await db.select().from(users).where(eq(users.emailNormalized, emailNormalized));
         
+        const isAdminEmail =
+          !!env.BOOTSTRAP_ADMIN_EMAIL &&
+          emailNormalized === normalizeEmail(env.BOOTSTRAP_ADMIN_EMAIL);
+
         if (existingUser) {
           user = existingUser;
+          if (isAdminEmail && existingUser.type !== 'ADMIN') {
+            await db.update(users).set({ type: 'ADMIN' }).where(eq(users.id, user.id));
+          }
           // Link account
           await db.insert(authAccounts).values({
             userId: user.id,
@@ -220,10 +227,12 @@ export function registerAuthRoutes(api: ApiRouter) {
             providerAccountId: googleId,
           });
         } else {
-          // 3. Create new user (name is left null intentionally as per spec)
+          // 3. Create new user
           const [newUser] = await db.insert(users).values({
             email: userInfo.email,
             emailNormalized,
+            name: userInfo.name || (isAdminEmail ? (env.BOOTSTRAP_ADMIN_NAME ?? 'Admin') : null),
+            type: isAdminEmail ? 'ADMIN' : 'USER',
             emailVerifiedAt: new Date(),
           }).returning();
           user = newUser;

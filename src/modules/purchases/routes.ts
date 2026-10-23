@@ -492,6 +492,7 @@ export function registerPurchaseRoutes(api: ApiRouter) {
       const { getDb } = await import('../../db/client.js');
       const db = getDb();
       const { purchaseSessions } = await import("../../db/schema/purchases.js");
+      const { usageSessions } = await import("../../db/schema/sessions.js");
       const { eq, and } = await import('drizzle-orm');
       const { keyset, toPage } = await import('../../lib/pagination.js');
 
@@ -507,28 +508,61 @@ export function registerPurchaseRoutes(api: ApiRouter) {
 
       const qWhere = pg.where ? and(baseWhere, pg.where) : baseWhere;
 
-            const rows = await db.select().from(purchaseSessions)
+      const rows = await db
+        .select({
+          id: purchaseSessions.id,
+          purchase: purchaseSessions,
+          session: {
+            id: usageSessions.id,
+            status: usageSessions.status,
+          },
+        })
+        .from(purchaseSessions)
+        .leftJoin(usageSessions, eq(usageSessions.purchaseSessionId, purchaseSessions.id))
         .where(qWhere)
         .orderBy(...pg.orderBy)
         .limit(ctx.query.limit + 1);
 
-      const pageRes = toPage(rows, ctx.query.limit, (r) => r.createdAt);
+      const pageRes = toPage(rows, ctx.query.limit, (r) => r.purchase.createdAt);
 
-      const result = pageRes.items.map((p) => ({
-        id: p.id,
-        status: p.status,
-        plan: p.planSnapshot,
-        expectedAmountKobo: p.expectedAmountKobo,
-        currency: p.currency as 'NGN',
-        paymentInstructions: p.paymentInstructionSnapshot,
-        paymentReference: p.paymentReference,
-        latestReceipt: null,
-        submittedAt: p.submittedAt?.toISOString() ?? null,
-        createdAt: p.createdAt.toISOString(),
-        reviewedAt: p.reviewedAt?.toISOString() ?? null,
-        rejectionReason: p.reviewReason ?? null,
-        usageSessionId: null,
-      }));
+      const result = pageRes.items.map(({ purchase: p, session }) => {
+        const rawPlan = (p.planSnapshot || {}) as any;
+        const rawPerks = Array.isArray(rawPlan?.perks) ? rawPlan.perks : [];
+        const normalizedPerks = rawPerks.map((pr: any) =>
+          typeof pr === 'string'
+            ? { key: pr, label: pr }
+            : { key: pr?.key || pr?.label || 'perk', label: pr?.label || pr?.key || 'perk' },
+        );
+        const normalizedPlan = {
+          planId: rawPlan.planId || rawPlan.id || p.planId || 'plan',
+          title: rawPlan.title || 'Workspace Plan',
+          icon: rawPlan.icon || 'clock',
+          color: rawPlan.color || '#F59E0B',
+          priceKobo: rawPlan.priceKobo || p.expectedAmountKobo || 0,
+          currency: 'NGN' as const,
+          durationValue: rawPlan.durationValue || 1,
+          durationUnit: rawPlan.durationUnit || 'HOURS',
+          dayCountingMode: rawPlan.dayCountingMode || null,
+          perks: normalizedPerks,
+        };
+
+        return {
+          id: p.id,
+          status: p.status,
+          plan: normalizedPlan,
+          expectedAmountKobo: p.expectedAmountKobo,
+          currency: p.currency as 'NGN',
+          paymentInstructions: p.paymentInstructionSnapshot,
+          paymentReference: p.paymentReference,
+          latestReceipt: null,
+          submittedAt: p.submittedAt?.toISOString() ?? null,
+          createdAt: p.createdAt.toISOString(),
+          reviewedAt: p.reviewedAt?.toISOString() ?? null,
+          rejectionReason: p.reviewReason ?? null,
+          usageSessionId: session?.id ?? null,
+          sessionStatus: session?.status ?? null,
+        };
+      });
 
       return { items: result, nextCursor: pageRes.nextCursor } as any;
     },

@@ -65,6 +65,7 @@ export const Purchase = z
       .nullable()
       .meta({ description: 'Customer-facing reason when REJECTED or CANCELLED' }),
     usageSessionId: Id.nullable(),
+    sessionStatus: z.string().nullable().optional(),
     createdAt: Timestamp,
   })
   .meta({ id: 'Purchase' });

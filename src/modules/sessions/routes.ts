@@ -59,9 +59,42 @@ export function registerSessionRoutes(api: ApiRouter) {
       
       let mappedSession = null;
       if (session) {
-        const plan = session.planSnapshot as any;
+        const rawPlan = (session.planSnapshot || {}) as any;
+        const rawPerks = Array.isArray(rawPlan?.perks) ? rawPlan.perks : [];
+        const normalizedPerks = rawPerks.map((pr: any) =>
+          typeof pr === 'string'
+            ? { key: pr, label: pr }
+            : { key: pr?.key || pr?.label || 'perk', label: pr?.label || pr?.key || 'perk' },
+        );
+        const plan = {
+          planId: rawPlan.planId || rawPlan.id || 'plan',
+          title: rawPlan.title || 'Workspace Plan',
+          icon: rawPlan.icon || 'clock',
+          color: rawPlan.color || '#F59E0B',
+          priceKobo: rawPlan.priceKobo || 0,
+          currency: 'NGN' as const,
+          durationValue: rawPlan.durationValue || 1,
+          durationUnit: rawPlan.durationUnit || 'HOURS',
+          dayCountingMode: rawPlan.dayCountingMode || null,
+          perks: normalizedPerks,
+        };
+
+        const { hoursFor } = await import('../../lib/time.js');
+        const { config } = await import('../../config/index.js');
+        const todayHours = hoursFor(businessDate, config.schedule);
+        const endOfDay = todayHours?.closesAt || new Date(new Date(businessDate + 'T23:59:59.999Z').getTime());
+
+        const isHourly = plan.durationUnit === 'HOURS';
+        let effectiveExpiresAt = session.expiresAt;
+        if (!isHourly) {
+          // Daily or multi-day pass: access ends at close of day / end of today!
+          effectiveExpiresAt = todayCheckIn?.accessEndsAt || todayHours?.closesAt || endOfDay;
+        } else if (todayHours?.closesAt && effectiveExpiresAt && effectiveExpiresAt > todayHours.closesAt) {
+          effectiveExpiresAt = todayHours.closesAt;
+        }
+
         const now = serverNow.getTime();
-        const expiresAtMs = session.expiresAt ? session.expiresAt.getTime() : null;
+        const expiresAtMs = effectiveExpiresAt ? effectiveExpiresAt.getTime() : null;
         let effectiveStatus = session.status;
         if (effectiveStatus === 'ACTIVE' && expiresAtMs && now > expiresAtMs) {
           effectiveStatus = 'EXPIRED';
@@ -70,13 +103,13 @@ export function registerSessionRoutes(api: ApiRouter) {
         const attendingToday = !!todayCheckIn;
         
         const progress = {
-          kind: plan.durationUnit === 'HOURS' ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
-          daysUsed: session.daysUsed,
-          daysTotal: plan.durationUnit === 'DAYS' ? plan.durationValue : null,
-          daysRemaining: plan.durationUnit === 'DAYS' ? Math.max(0, plan.durationValue - (session.daysUsed || 0)) : null,
+          kind: isHourly ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
+          daysUsed: session.daysUsed ?? null,
+          daysTotal: !isHourly ? plan.durationValue : null,
+          daysRemaining: !isHourly ? Math.max(0, plan.durationValue - (session.daysUsed || 0)) : null,
           remainingSeconds: expiresAtMs ? Math.max(0, Math.floor((expiresAtMs - now) / 1000)) : null,
           attendingToday,
-          displayText: plan.durationUnit === 'HOURS' ? 'Hourly session' : `Day ${session.daysUsed || 1} of ${plan.durationValue}`,
+          displayText: isHourly ? 'Hourly session' : `Day ${session.daysUsed || 1} of ${plan.durationValue}`,
         };
 
         mappedSession = {
@@ -85,11 +118,12 @@ export function registerSessionRoutes(api: ApiRouter) {
           effectiveStatus,
           plan,
           planSnapshot: plan,
-                    purchaseId: session.purchaseSessionId,
+          purchaseId: session.purchaseSessionId,
           startedAt: session.startedAt.toISOString(),
           startBusinessDate: session.startBusinessDate,
-          expiresAt: session.expiresAt?.toISOString() ?? null,
-          currentAccessEndsAt: todayCheckIn?.accessEndsAt?.toISOString() ?? session.expiresAt?.toISOString() ?? null,
+          expiresAt: effectiveExpiresAt?.toISOString() ?? null,
+          currentAccessEndsAt: effectiveExpiresAt?.toISOString() ?? null,
+          todayClosingAt: todayHours?.closesAt?.toISOString() ?? null,
           shortenedFromMinutes: session.shortenedFromMinutes ?? null,
           terminatedAt: session.terminatedAt?.toISOString() ?? null,
           terminationReason: session.terminationReason ?? null,
@@ -134,44 +168,63 @@ export function registerSessionRoutes(api: ApiRouter) {
         .where(eq(usageSessions.userId, ctx.auth!.user.id))
         .orderBy(desc(usageSessions.startedAt));
 
+      const items = rows.map((s) => {
+        const rawPlan = (s.planSnapshot || {}) as any;
+        const rawPerks = Array.isArray(rawPlan?.perks) ? rawPlan.perks : [];
+        const normalizedPerks = rawPerks.map((pr: any) =>
+          typeof pr === 'string'
+            ? { key: pr, label: pr }
+            : { key: pr?.key || pr?.label || 'perk', label: pr?.label || pr?.key || 'perk' },
+        );
+        const plan = {
+          planId: rawPlan.planId || rawPlan.id || 'plan',
+          title: rawPlan.title || 'Workspace Plan',
+          icon: rawPlan.icon || 'clock',
+          color: rawPlan.color || '#F59E0B',
+          priceKobo: rawPlan.priceKobo || 0,
+          currency: 'NGN' as const,
+          durationValue: rawPlan.durationValue || 1,
+          durationUnit: rawPlan.durationUnit || 'HOURS',
+          dayCountingMode: rawPlan.dayCountingMode || null,
+          perks: normalizedPerks,
+        };
+
+        const now = new Date().getTime();
+        const expiresAtMs = s.expiresAt ? s.expiresAt.getTime() : null;
+        let effectiveStatus = s.status;
+        if (effectiveStatus === 'ACTIVE' && expiresAtMs && now > expiresAtMs) {
+          effectiveStatus = 'EXPIRED';
+        }
+        const progress = {
+          kind: plan.durationUnit === 'HOURS' ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
+          daysUsed: s.daysUsed ?? null,
+          daysTotal: plan.durationUnit === 'DAYS' ? plan.durationValue : null,
+          daysRemaining: plan.durationUnit === 'DAYS' ? Math.max(0, plan.durationValue - (s.daysUsed || 0)) : null,
+          remainingSeconds: expiresAtMs ? Math.max(0, Math.floor((expiresAtMs - now) / 1000)) : null,
+          attendingToday: false,
+          displayText: plan.durationUnit === 'HOURS' ? 'Hourly session' : `Day ${s.daysUsed || 1} of ${plan.durationValue}`,
+        };
+        return {
+          id: s.id,
+          status: s.status,
+          effectiveStatus,
+          plan,
+          planSnapshot: plan,
+          purchaseId: s.purchaseSessionId,
+          startedAt: s.startedAt.toISOString(),
+          startBusinessDate: s.startBusinessDate,
+          expiresAt: s.expiresAt?.toISOString() ?? null,
+          currentAccessEndsAt: s.expiresAt?.toISOString() ?? null,
+          shortenedFromMinutes: s.shortenedFromMinutes ?? null,
+          terminatedAt: s.terminatedAt?.toISOString() ?? null,
+          terminationReason: s.terminationReason ?? null,
+          progress,
+        };
+      });
+
       return {
-        items: rows.map((s) => {
-          const plan = s.planSnapshot as any;
-          const now = new Date().getTime();
-          const expiresAtMs = s.expiresAt ? s.expiresAt.getTime() : null;
-          let effectiveStatus = s.status;
-          if (effectiveStatus === 'ACTIVE' && expiresAtMs && now > expiresAtMs) {
-            effectiveStatus = 'EXPIRED';
-          }
-          const progress = {
-            kind: plan.durationUnit === 'HOURS' ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
-            daysUsed: s.daysUsed,
-            daysTotal: plan.durationUnit === 'DAYS' ? plan.durationValue : null,
-            daysRemaining: plan.durationUnit === 'DAYS' ? Math.max(0, plan.durationValue - (s.daysUsed || 0)) : null,
-            remainingSeconds: expiresAtMs ? Math.max(0, Math.floor((expiresAtMs - now) / 1000)) : null,
-            attendingToday: false,
-            displayText: plan.durationUnit === 'HOURS' ? 'Hourly session' : `Day ${s.daysUsed || 1} of ${plan.durationValue}`,
-          };
-          return {
-            id: s.id,
-            status: s.status,
-            effectiveStatus,
-            plan,
-            planSnapshot: plan,
-                        purchaseId: s.purchaseSessionId,
-            startedAt: s.startedAt.toISOString(),
-            startBusinessDate: s.startBusinessDate,
-            expiresAt: s.expiresAt?.toISOString() ?? null,
-            currentAccessEndsAt: s.expiresAt?.toISOString() ?? null,
-            shortenedFromMinutes: s.shortenedFromMinutes ?? null,
-            terminatedAt: s.terminatedAt?.toISOString() ?? null,
-            terminationReason: s.terminationReason ?? null,
-            progress,
-          };
-        }),
-        total: rows.length,
-        page: 1,
-        pageSize: rows.length,
+        items,
+        nextCursor: null,
       } as any;
     },
   });
@@ -428,11 +481,20 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
       const startedAt = new Date();
       const startBusinessDate = startedAt.toISOString().split('T')[0] as string;
 
+      const { hoursFor } = await import('../../lib/time.js');
+      const { config } = await import('../../config/index.js');
+      const todayHours = hoursFor(startBusinessDate, config.schedule);
+      const endOfDay = todayHours?.closesAt || new Date(new Date(startBusinessDate + 'T23:59:59.999Z').getTime());
+
       let expiresAt: Date | null = null;
       if (plan.durationUnit === 'HOURS') {
         expiresAt = new Date(startedAt.getTime() + (plan.durationValue || 1) * 60 * 60 * 1000);
-      } else if (plan.durationUnit === 'DAYS' && plan.durationValue === 1) {
-        expiresAt = new Date(startedAt.getTime() + 24 * 60 * 60 * 1000);
+        if (todayHours?.closesAt && expiresAt > todayHours.closesAt) {
+          expiresAt = todayHours.closesAt;
+        }
+      } else {
+        // Daily plans or check-ins: access is until closing / end of day, not 24 hours!
+        expiresAt = endOfDay;
       }
 
       let checkedInBy = purchase.userId;
@@ -457,8 +519,8 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
         businessDate: startBusinessDate,
         checkedInAt: startedAt,
         checkedInBy,
-        accessEndsAt: expiresAt || new Date(startedAt.getTime() + 24 * 60 * 60 * 1000),
-        closingAt: new Date(startedAt.getTime() + 24 * 60 * 60 * 1000),
+        accessEndsAt: expiresAt,
+        closingAt: todayHours?.closesAt || endOfDay,
       });
 
       const { emitCustomerEvent, emitAdminEvent } = await import('../../lib/events.js');
@@ -489,11 +551,108 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     method: 'get',
     path: '/sessions',
     operationId: 'listPastSessions',
-    summary: 'Expired and terminated sessions',
+    summary: 'Past and current sessions',
     tags,
     auth: 'admin',
     query: AdminListPastSessionsQuery,
     response: { status: 200, description: 'Past sessions', schema: page(AdminSession) },
+    handler: async (ctx) => {
+      const { getDb } = await import('../../db/client.js');
+      const db = getDb();
+      const { usageSessions, checkIns } = await import('../../db/schema/sessions.js');
+      const { users } = await import('../../db/schema/users.js');
+      const { eq, desc, and, gte, lte } = await import('drizzle-orm');
+
+      const conditions: any[] = [];
+      if (ctx.query?.status) {
+        conditions.push(eq(usageSessions.status, ctx.query.status));
+      }
+      if (ctx.query?.userId) {
+        conditions.push(eq(usageSessions.userId, ctx.query.userId));
+      }
+      if (ctx.query?.startedFrom) {
+        conditions.push(gte(usageSessions.startBusinessDate, ctx.query.startedFrom));
+      }
+      if (ctx.query?.startedTo) {
+        conditions.push(lte(usageSessions.startBusinessDate, ctx.query.startedTo));
+      }
+
+      const rows = await db
+        .select({
+          session: usageSessions,
+          customer: users,
+        })
+        .from(usageSessions)
+        .leftJoin(users, eq(users.id, usageSessions.userId))
+        .where(conditions.length > 0 ? and(...conditions) : undefined)
+        .orderBy(desc(usageSessions.startedAt));
+
+      const staffMap = new Map<string, string>();
+      if (rows.length > 0) {
+        const checkInRows = await db
+          .select({
+            sessionId: checkIns.usageSessionId,
+            staffName: users.name,
+            staffEmail: users.email,
+          })
+          .from(checkIns)
+          .leftJoin(users, eq(users.id, checkIns.checkedInBy))
+          .orderBy(desc(checkIns.checkedInAt));
+
+        for (const cr of checkInRows) {
+          if (!staffMap.has(cr.sessionId)) {
+            staffMap.set(cr.sessionId, cr.staffName || cr.staffEmail || 'Staff');
+          }
+        }
+      }
+
+      const now = Date.now();
+      const items = rows.map(({ session: s, customer }) => {
+        const plan = s.planSnapshot as any;
+        const expiresAtMs = s.expiresAt ? s.expiresAt.getTime() : null;
+        let effectiveStatus = s.status;
+        if (effectiveStatus === 'ACTIVE' && expiresAtMs && now > expiresAtMs) {
+          effectiveStatus = 'EXPIRED';
+        }
+        const progress = {
+          kind: plan.durationUnit === 'HOURS' ? 'HOURLY' : plan.dayCountingMode || 'SINGLE_DAY',
+          daysUsed: s.daysUsed,
+          daysTotal: plan.durationUnit === 'DAYS' ? plan.durationValue : null,
+          daysRemaining: plan.durationUnit === 'DAYS' ? Math.max(0, plan.durationValue - (s.daysUsed || 0)) : null,
+          remainingSeconds: expiresAtMs ? Math.max(0, Math.floor((expiresAtMs - now) / 1000)) : null,
+          attendingToday: true,
+          displayText: plan.durationUnit === 'HOURS' ? 'Hourly session' : `Day ${s.daysUsed || 1} of ${plan.durationValue}`,
+        };
+
+        return {
+          id: s.id,
+          status: s.status,
+          effectiveStatus,
+          plan,
+          purchaseId: s.purchaseSessionId,
+          startedAt: s.startedAt.toISOString(),
+          startBusinessDate: s.startBusinessDate,
+          expiresAt: s.expiresAt?.toISOString() ?? null,
+          currentAccessEndsAt: s.expiresAt?.toISOString() ?? null,
+          shortenedFromMinutes: s.shortenedFromMinutes ?? null,
+          terminatedAt: s.terminatedAt?.toISOString() ?? null,
+          terminationReason: s.terminationReason ?? null,
+          progress,
+          authorizedBy: staffMap.get(s.id) || 'Front Desk',
+          customer: customer ? {
+            id: customer.id,
+            name: customer.name,
+            email: customer.email,
+            phone: customer.phone,
+          } : { id: s.userId, name: 'Unknown', email: 'unknown', phone: 'Unknown' },
+        };
+      });
+
+      return {
+        items,
+        nextCursor: null,
+      } as any;
+    },
   });
 
   api.route({

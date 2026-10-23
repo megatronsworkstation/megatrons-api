@@ -240,10 +240,8 @@
             "name": "returnPath",
             "schema": {
               "type": "string",
-              "maxLength": 200,
-              "format": "starts_with",
-              "pattern": "^\\/.*",
-              "description": "Relative path on the web app; must be on the configured allowlist"
+              "maxLength": 1000,
+              "description": "Relative path or absolute URL on an allowed web origin"
             }
           }
         ],
@@ -555,6 +553,54 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/events": {
+      "get": {
+        "operationId": "streamCustomerEvents",
+        "summary": "Live customer updates (Server-Sent Events)",
+        "description": "Open with `new EventSource(\"/api/v1/me/events\", { withCredentials: true })`.\n\nDelivers events such as `PURCHASE_VERIFIED`, `PURCHASE_REJECTED`, `PURCHASE_SUBMITTED`, `CHECK_IN_RECORDED`, `SESSION_STARTED`, `SESSION_TERMINATED`, `SESSION_EXPIRED`.\n\nSupports instant push (<50ms) plus automatic reconnection with Last-Event-ID replay.",
+        "tags": [
+          "Profile"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Customer event stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE",
             "content": {
               "application/json": {
                 "schema": {
@@ -4617,8 +4663,8 @@
     "/v1/admin/sessions": {
       "get": {
         "operationId": "listPastSessions",
-        "summary": "Expired and terminated sessions",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "summary": "Past and current sessions",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -4696,6 +4742,7 @@
             "schema": {
               "type": "string",
               "enum": [
+                "ACTIVE",
                 "EXPIRED",
                 "TERMINATED"
               ]
@@ -4777,16 +4824,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -4929,6 +4966,24 @@
             "description": "Unique per logical write; retries reuse it (§7)"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500,
+                    "description": "Required reason, kept in the audit log"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Terminated",
@@ -5161,7 +5216,7 @@
       "get": {
         "operationId": "getAdminConfig",
         "summary": "Business configuration in force",
-        "description": "Edit megatron.config.ts and redeploy to change these values.\n\n**Admin only.**",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Config"
         ],
@@ -5194,6 +5249,72 @@
           },
           "403": {
             "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateAdminConfig",
+        "summary": "Update dynamic business configuration",
+        "description": "Updates schedules, date overrides, payment destinations, policies and support contacts.\n\n**Admin only.**",
+        "tags": [
+          "Admin · Config"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAdminConfigBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated Config",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminConfig"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
             "content": {
               "application/json": {
                 "schema": {
@@ -5295,6 +5416,112 @@
           "ACTIVE",
           "ARCHIVED"
         ]
+      },
+      "UpdateAdminConfigBody": {
+        "type": "object",
+        "properties": {
+          "dayCountingMode": {
+            "type": "string",
+            "enum": [
+              "ATTENDANCE_DAYS",
+              "CALENDAR_DAYS"
+            ]
+          },
+          "lateHourlyPolicy": {
+            "type": "string",
+            "enum": [
+              "BLOCK_LATE_ACTIVATION",
+              "ALLOW_SHORTENED_WITH_ACK"
+            ]
+          },
+          "schedule": {
+            "type": "object",
+            "properties": {
+              "weekly": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "open": {
+                          "type": "string"
+                        },
+                        "close": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "open",
+                        "close"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "const": "closed"
+                    }
+                  ]
+                }
+              },
+              "overrides": {
+                "default": [],
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "required": [
+              "weekly"
+            ]
+          },
+          "paymentDestinations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "bankName": {
+                  "type": "string"
+                },
+                "accountName": {
+                  "type": "string"
+                },
+                "accountNumber": {
+                  "type": "string"
+                },
+                "active": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "bankName",
+                "accountName",
+                "accountNumber",
+                "active"
+              ]
+            }
+          },
+          "support": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
       },
       "BusinessInfo": {
         "type": "object",
@@ -5778,6 +6005,12 @@
               }
             ]
           },
+          "sessionStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -6077,6 +6310,12 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "sessionStatus": {
+            "type": [
+              "string",
+              "null"
             ]
           },
           "createdAt": {
@@ -6836,6 +7075,12 @@
               }
             ]
           },
+          "sessionStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -7084,6 +7329,12 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "sessionStatus": {
+            "type": [
+              "string",
+              "null"
             ]
           },
           "createdAt": {
@@ -7570,6 +7821,9 @@
           },
           "customer": {
             "$ref": "#/components/schemas/UserRef"
+          },
+          "authorizedBy": {
+            "type": "string"
           }
         },
         "required": [
@@ -7829,6 +8083,9 @@
           },
           "customer": {
             "$ref": "#/components/schemas/UserRef"
+          },
+          "authorizedBy": {
+            "type": "string"
           },
           "checkIns": {
             "type": "array",
@@ -8155,7 +8412,7 @@
           "today"
         ],
         "additionalProperties": false,
-        "description": "Read-only view of megatron.config.ts (secrets excluded)"
+        "description": "Current business configuration in force"
       }
     },
     "securitySchemes": {
