@@ -1,5 +1,6 @@
 import { enqueue } from '../notifications/service.js';
 import { recordAdminAction } from '../../lib/audit.js';
+import { ordersPaidWith } from './payment-reuse.js';
 import { receiptStorage } from '../../lib/storage.js';
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import multer from 'multer';
@@ -516,15 +517,7 @@ export async function reviewPurchase(ctx: Context, action: 'verify' | 'reject') 
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`payment:${destination}:${reference}`}, 0))`,
         );
-        const used = await tx
-          .select()
-          .from(purchaseSessions)
-          .where(
-            and(
-              eq(purchaseSessions.verifiedPaymentDestinationId, destination),
-              eq(purchaseSessions.verifiedPaymentReference, reference!),
-            ),
-          );
+        const used = await ordersPaidWith(tx, [destination], reference!);
         if (used.some((r) => r.userId !== p.userId || r.paymentReference !== p.paymentReference))
           throw new AppError(
             'PAYMENT_ALREADY_USED',

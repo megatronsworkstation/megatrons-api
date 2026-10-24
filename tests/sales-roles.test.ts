@@ -4,10 +4,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { v7 as uuidv7 } from 'uuid';
 import { createApp } from '../src/create-app.js';
 import { env } from '../src/config/env.js';
-import { config } from '../src/config/index.js';
+import { config, invalidateRuntimeConfig } from '../src/config/index.js';
 import { closeDb, getDb } from '../src/db/client.js';
-import { adminActions, deskSales, purchaseSessions } from '../src/db/schema/index.js';
-import { createPlan, createUser, loginHeaders } from './helpers.js';
+import { adminActions, appSettings, deskSales, purchaseSessions } from '../src/db/schema/index.js';
+import { createPlan, createPurchase, createUser, loginHeaders } from './helpers.js';
 
 const app = createApp();
 const db = getDb();
@@ -144,6 +144,71 @@ describe('desk sales', () => {
       transactionReference: 'NIP-0001',
     }).expect(409);
     expect(await purchasesOf(customer.id)).toHaveLength(0);
+  });
+
+  describe('with two active bank accounts', () => {
+    const saved = structuredClone(config.paymentDestinations);
+    beforeEach(async () => {
+      // The desk records the first active account; the online order below paid into `primary`.
+      await request(app)
+        .patch('/v1/admin/config')
+        .set(staffHeaders)
+        .send({
+          paymentDestinations: [
+            {
+              id: 'second',
+              bankName: 'B',
+              accountName: 'Megatron',
+              accountNumber: '1',
+              active: true,
+            },
+            ...saved,
+          ],
+        })
+        .expect(200);
+    });
+    afterEach(async () => {
+      await db.delete(appSettings);
+      config.paymentDestinations = structuredClone(saved);
+      invalidateRuntimeConfig();
+    });
+    const verifyOnline = async (reference: string) => {
+      const { purchase } = await createPurchase(customer.id);
+      return request(app)
+        .post(`/v1/admin/purchases/${purchase.id}/verify`)
+        .set(staffHeaders)
+        .set('Idempotency-Key', uuidv7())
+        .send({ verifiedPaymentReference: reference });
+    };
+
+    it('refuses a desk transfer whose reference paid an online order into another account', async () => {
+      const reference = `NIP-${uuidv7()}`;
+      expect((await verifyOnline(reference)).status).toBe(200);
+      const plan = await createPlan();
+      const res = await sell({
+        userId: (await createUser()).id,
+        planId: plan.id,
+        paymentMethod: 'TRANSFER',
+        amountReceivedKobo: 100_000,
+        transactionReference: reference,
+      }).expect(409);
+      expect(res.body.code).toBe('PAYMENT_ALREADY_USED');
+    });
+
+    it('refuses to verify an online order with a reference a desk transfer already used', async () => {
+      const reference = `NIP-${uuidv7()}`;
+      const plan = await createPlan();
+      const sold = await sell({
+        userId: (await createUser()).id,
+        planId: plan.id,
+        paymentMethod: 'TRANSFER',
+        amountReceivedKobo: 100_000,
+        transactionReference: reference,
+      }).expect(201);
+      expect(sold.body.purchase.review.verifiedPaymentDestinationId).toBe('second');
+      const res = await verifyOnline(reference);
+      expect([res.status, res.body.code]).toEqual([409, 'PAYMENT_ALREADY_USED']);
+    });
   });
 
   it('uses a transfer or POS reference for one order only', async () => {

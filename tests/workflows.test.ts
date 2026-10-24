@@ -402,6 +402,19 @@ describe('main session lifecycle', () => {
     expect(res.body.session.expiresAt).toBe('2026-10-16T19:00:00.000Z');
   });
 
+  it('accepts a shortened-time acknowledgement made a few minutes earlier', async () => {
+    // Staff showed 60 minutes at 18:00Z; the button is pressed at 18:03Z (57 minutes left).
+    vi.setSystemTime(new Date('2026-10-16T18:03:00Z'));
+    const late = await verified();
+    await checkIn(late.id, { acknowledgedShortenedMinutes: 56 }).expect(409);
+    await checkIn(late.id, { acknowledgedShortenedMinutes: 63 }).expect(409);
+    const res = await checkIn(late.id, { acknowledgedShortenedMinutes: 60 }).expect(200);
+    expect(res.body.session).toMatchObject({
+      expiresAt: '2026-10-16T19:00:00.000Z',
+      shortenedFromMinutes: 240,
+    });
+  });
+
   it('rolls back activation when recording attendance fails', async () => {
     const p = await verified();
     await db.execute(

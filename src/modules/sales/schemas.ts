@@ -15,23 +15,17 @@ export const DeskSaleBody = z
       description:
         'Cash may exceed the price (the change is recorded); TRANSFER and POS must equal it',
     }),
-    transactionReference: z
-      .string()
-      .trim()
-      .min(4)
-      .max(100)
-      .optional()
-      .meta({
-        description:
-          'Bank or POS transaction reference. Required for TRANSFER and POS; ignored for CASH.',
-      }),
+    transactionReference: z.string().trim().min(4).max(100).optional().meta({
+      description:
+        'Bank or POS transaction reference. Required for TRANSFER and POS; ignored for CASH.',
+    }),
     checkIn: z
       .boolean()
       .default(false)
       .meta({ description: "Start the pass and record today's visit in the same step" }),
     acknowledgedShortenedMinutes: z.int().nonnegative().optional().meta({
       description:
-        'With checkIn on an hourly pass near closing: the shortened minutes shown to the customer',
+        'With checkIn on an hourly pass near closing: the grantedMinutes shown to the customer (up to 5 more than the minutes left is accepted)',
     }),
   })
   .superRefine((b, ctx) => {

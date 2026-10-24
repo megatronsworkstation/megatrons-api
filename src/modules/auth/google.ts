@@ -14,6 +14,17 @@ type Context = HandlerContext<any, any, any>;
 const browserCookie = 'mg_oauth';
 const cookieOptions = { httpOnly: true, secure: isProd, sameSite: 'lax' as const, path: '/' };
 
+/**
+ * A same-origin path after URL normalization, or '/'. Normalization matters:
+ * `/..//evil.com` becomes `//evil.com`, which browsers read as another host.
+ */
+function relativePath(raw: string) {
+  if (!raw.startsWith('/') || [...raw].some((c) => c === '\\' || c.charCodeAt(0) < 32)) return '/';
+  const url = new URL(raw, 'http://same.invalid');
+  const path = url.pathname + url.search;
+  return url.origin === 'http://same.invalid' && !path.startsWith('//') ? path : '/';
+}
+
 function returnTarget(path = '/') {
   const fallback = env.WEB_ORIGINS[0] ?? 'http://localhost:3000';
   if ([...path].some((c) => c === '\\' || c.charCodeAt(0) < 32) || path.startsWith('//'))
@@ -23,17 +34,12 @@ function returnTarget(path = '/') {
   const url = new URL(path, fallback);
   const origin = env.WEB_ORIGINS.find((o) => new URL(o).origin === url.origin);
   if (!origin) throw new AppError('FORBIDDEN', 'Return URL origin is not allowed.');
-  let finalPath = url.pathname + url.search;
+  let finalPath = relativePath(url.pathname + url.search);
   // The staff app passes its own handover route (https://<admin>/auth/callback?returnPath=/today).
   // The token is always delivered to /auth/callback on that origin, so keep only the inner path.
   if (url.pathname === '/auth/callback') {
-    const inner = url.searchParams.get('returnPath') ?? '/';
-    const safe =
-      inner.startsWith('/') &&
-      !inner.startsWith('//') &&
-      !inner.startsWith('/auth/callback') &&
-      ![...inner].some((c) => c === '\\' || c.charCodeAt(0) < 32);
-    finalPath = safe ? inner : '/';
+    finalPath = relativePath(url.searchParams.get('returnPath') ?? '/');
+    if (finalPath.startsWith('/auth/callback')) finalPath = '/';
   }
   if (finalPath === '/')
     finalPath = url.origin === new URL(fallback).origin ? '/dashboard' : '/desk';

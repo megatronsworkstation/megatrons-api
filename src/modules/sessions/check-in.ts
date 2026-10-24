@@ -1,5 +1,6 @@
 import { enqueue } from '../notifications/service.js';
 import { sql } from 'drizzle-orm';
+import { ordersPaidWith } from '../purchases/payment-reuse.js';
 import { findPurchase } from '../purchases/read.js';
 import { adminSession, attendance } from './read.js';
 import { recordAdminAction } from '../../lib/audit.js';
@@ -12,6 +13,21 @@ import { hourlyAccess, openingStatus } from '../../lib/time.js';
 import { runIdempotent } from '../../lib/idempotency.js';
 import type { HandlerContext } from '../../http/route.js';
 import { emitAdminEvent, emitCustomerEvent } from '../../lib/events.js';
+
+/**
+ * Minutes left until closing shrink while staff confirm with the customer. An acknowledgement
+ * covers the granted time if it is that or up to this much more: the customer agreed to the
+ * larger number shown a moment earlier.
+ */
+export const SHORTENED_ACK_TOLERANCE_MINUTES = 5;
+
+export function acknowledgesShortening(acknowledged: number | undefined, granted: number) {
+  return (
+    acknowledged !== undefined &&
+    acknowledged >= granted &&
+    acknowledged <= granted + SHORTENED_ACK_TOLERANCE_MINUTES
+  );
+}
 
 /** The customer lock serializes every activation for that customer, across purchases. */
 export async function checkInPurchase(
@@ -115,7 +131,7 @@ export async function checkInPurchase(
       if (
         access.shortened &&
         (config.lateHourlyPolicy !== 'ALLOW_SHORTENED_WITH_ACK' ||
-          acknowledgedMinutes !== access.grantedMinutes)
+          !acknowledgesShortening(acknowledgedMinutes, access.grantedMinutes))
       ) {
         throw new AppError(
           'INSUFFICIENT_TIME_BEFORE_CLOSING',
@@ -285,15 +301,11 @@ export async function confirmCheckIn(ctx: HandlerContext<any, any, any>) {
           await tx.execute(
             sql`select pg_advisory_xact_lock(hashtextextended(${`payment:${body.paymentDestinationId}:${body.verifiedPaymentReference}`},0))`,
           );
-          const used = await tx
-            .select()
-            .from(purchaseSessions)
-            .where(
-              and(
-                eq(purchaseSessions.verifiedPaymentDestinationId, body.paymentDestinationId),
-                eq(purchaseSessions.verifiedPaymentReference, body.verifiedPaymentReference),
-              ),
-            );
+          const used = await ordersPaidWith(
+            tx,
+            [body.paymentDestinationId],
+            body.verifiedPaymentReference,
+          );
           if (used.some((r) => r.userId !== p.userId || r.paymentReference !== p.paymentReference))
             throw new AppError(
               'PAYMENT_ALREADY_USED',

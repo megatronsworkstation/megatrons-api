@@ -4351,7 +4351,7 @@
                     "maximum": 9007199254740991
                   },
                   "acknowledgedShortenedMinutes": {
-                    "description": "Required when the hourly access would be shortened by closing (§4.2)",
+                    "description": "Required when the hourly access would be shortened by closing (§4.2): the grantedMinutes shown to the customer. Accepted if it is the minutes left at activation or up to 5 more.",
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
@@ -5763,7 +5763,7 @@
             "type": "boolean"
           },
           "acknowledgedShortenedMinutes": {
-            "description": "With checkIn on an hourly pass near closing: the shortened minutes shown to the customer",
+            "description": "With checkIn on an hourly pass near closing: the grantedMinutes shown to the customer (up to 5 more than the minutes left is accepted)",
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -8616,7 +8616,7 @@
           },
           "shortened": {
             "type": "boolean",
-            "description": "Admin must send acknowledgedShortenedMinutes = grantedMinutes"
+            "description": "Admin must send acknowledgedShortenedMinutes: the grantedMinutes shown to the customer. Up to 5 minutes more than the time left at activation is accepted."
           },
           "daysTotal": {
             "anyOf": [

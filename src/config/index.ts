@@ -1,5 +1,5 @@
 import rawConfig from '../../megatron.config.js';
-import { AppConfigSchema, parseAppConfig, type AppConfig } from './app-config.js';
+import { AppConfigSchema, parseAppConfig, ScheduleOverride, type AppConfig } from './app-config.js';
 import { getDb, type Executor } from '../db/client.js';
 import { appSettings } from '../db/schema/settings.js';
 import { eq } from 'drizzle-orm';
@@ -33,22 +33,46 @@ function runtimeSettings(c: AppConfig): RuntimeSettings {
   };
 }
 
-/** Stored columns that are set; unset ones fall back to megatron.config.ts. */
-function storedSettings(row: typeof appSettings.$inferSelect): Partial<RuntimeSettings> {
-  return Object.fromEntries(
-    Object.entries({
-      schedule: row.schedule,
-      paymentDestinations: row.paymentDestinations,
-      lateHourlyPolicy: row.lateHourlyPolicy,
-      support: row.support,
-      paymentReferencePrefix: row.paymentReferencePrefix,
-    }).filter(([, v]) => v != null),
-  );
-}
-
 /** Validates settings with the same rules as megatron.config.ts (overrides are normalized). */
 function validate(settings: Partial<RuntimeSettings>) {
   return AppConfigSchema.safeParse({ ...config, ...settings });
+}
+
+/**
+ * Stored sections that are set and valid, each checked on its own; the rest fall back to the
+ * values in force. Rows saved before validation existed may hold bad date overrides: those
+ * overrides are dropped and the weekly hours kept.
+ */
+function storedSettings(row: typeof appSettings.$inferSelect): Partial<RuntimeSettings> {
+  const out: Partial<RuntimeSettings> = {};
+  const sections = {
+    schedule: row.schedule,
+    paymentDestinations: row.paymentDestinations,
+    lateHourlyPolicy: row.lateHourlyPolicy,
+    support: row.support,
+    paymentReferencePrefix: row.paymentReferencePrefix,
+  } as Partial<RuntimeSettings>;
+  for (const [key, value] of Object.entries(sections) as [keyof RuntimeSettings, unknown][]) {
+    if (value == null) continue;
+    let parsed = validate({ [key]: value });
+    if (!parsed.success && key === 'schedule') {
+      const schedule = value as { weekly?: unknown; overrides?: unknown };
+      const dates = new Set<string>();
+      const overrides = (Array.isArray(schedule.overrides) ? schedule.overrides : []).filter(
+        (o) => {
+          const one = ScheduleOverride.safeParse(o);
+          if (!one.success || dates.has(one.data.date)) return false;
+          dates.add(one.data.date);
+          return true;
+        },
+      );
+      parsed = validate({ schedule: { weekly: schedule.weekly, overrides } as never });
+    }
+    if (parsed.success) Object.assign(out, { [key]: parsed.data[key] });
+    else
+      logger.warn({ section: key, issues: parsed.error.issues }, 'Ignoring invalid app_settings');
+  }
+  return out;
 }
 
 function settingsRow(s: RuntimeSettings) {
@@ -65,9 +89,7 @@ async function load() {
         .values({ id: 'current', ...settingsRow(runtimeSettings(config)) })
         .onConflictDoNothing();
     } else {
-      const parsed = validate(storedSettings(row));
-      if (parsed.success) Object.assign(config, runtimeSettings(parsed.data));
-      else logger.warn({ issues: parsed.error.issues }, 'Ignoring invalid app_settings row');
+      Object.assign(config, storedSettings(row));
     }
     loadedAt = Date.now();
   } catch (err) {

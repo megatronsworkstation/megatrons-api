@@ -262,6 +262,37 @@ describe('business settings', () => {
     ]);
     expect(hoursFor('2026-11-01', config.schedule)).not.toBeNull();
   });
+
+  it('keeps the valid parts of a stored row saved before validation existed', async () => {
+    await db.delete(appSettings);
+    const bank = {
+      id: 'saved-bank',
+      bankName: 'Saved Bank',
+      accountName: 'Megatron',
+      accountNumber: '1234567890',
+      active: true,
+    };
+    await db.insert(appSettings).values({
+      id: 'current',
+      paymentDestinations: [bank],
+      schedule: {
+        weekly: { ...weekly, sat: { open: '10:00', close: '16:00' } } as any,
+        overrides: [
+          { date: '2026-11-03', closed: false } as any, // open day without hours
+          { date: '2026-02-30', closed: true } as any, // not a date
+          { date: '2026-11-04', closed: true },
+          { date: '2026-11-04', open: '09:00', close: '12:00' }, // duplicate
+        ],
+      },
+    });
+    invalidateRuntimeConfig();
+    const res = await request(app).get('/v1/admin/config').set(adminHeaders).expect(200);
+    expect(res.body.paymentDestinations).toEqual([bank]);
+    expect(res.body.schedule.weekly.sat).toEqual({ open: '10:00', close: '16:00' });
+    expect(res.body.schedule.overrides).toEqual([{ date: '2026-11-04', closed: true }]);
+    // A later edit of one section is not blocked by what was dropped.
+    await patch({ support: { email: 'help@megatron.test' } }).expect(200);
+  });
 });
 
 describe('days a customer comes in', () => {

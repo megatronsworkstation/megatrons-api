@@ -140,6 +140,11 @@ describe('Google callback using mocked provider responses', () => {
   it.each([
     ['an unsafe inner path', 'http://localhost:3001/auth/callback?returnPath=%2F%2Fevil.example'],
     ['no inner path', 'http://localhost:3001/auth/callback'],
+    [
+      'a dot-segment escape',
+      'http://localhost:3001/auth/callback?returnPath=%2F..%2F%2Fevil.example',
+    ],
+    ['a dot-segment escape in the URL itself', 'http://localhost:3001/..//evil.example'],
   ])('sends the staff app to its default page for %s', async (_label, returnPath) => {
     const flow = await start({ returnPath });
     const res = await callback(flow.state, flow.cookie).expect(302);

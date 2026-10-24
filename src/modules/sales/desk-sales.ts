@@ -8,6 +8,7 @@ import { AppError, uniqueViolation } from '../../lib/errors.js';
 import { emitAdminEvent, emitCustomerEvent } from '../../lib/events.js';
 import { runIdempotent } from '../../lib/idempotency.js';
 import { openingStatus } from '../../lib/time.js';
+import { ordersPaidWith } from '../purchases/payment-reuse.js';
 import { adminPurchaseDetail, terms } from '../purchases/writes.js';
 import { checkInPurchase } from '../sessions/check-in.js';
 import { adminSession, attendance } from '../sessions/read.js';
@@ -85,18 +86,17 @@ export async function createDeskSale(ctx: HandlerContext<undefined, undefined, B
         const payment = destination(body, reference, due);
         if (transactionReference) {
           // Same guard as online verification: one bank or POS payment pays for one order.
-          await tx.execute(
-            sql`select pg_advisory_xact_lock(hashtextextended(${`payment:${payment.destinationId}:${transactionReference}`}, 0))`,
-          );
-          const [used] = await tx
-            .select({ id: purchaseSessions.id })
-            .from(purchaseSessions)
-            .where(
-              and(
-                eq(purchaseSessions.verifiedPaymentDestinationId, payment.destinationId),
-                eq(purchaseSessions.verifiedPaymentReference, transactionReference),
-              ),
+          // The desk does not say which bank account a transfer went to, so check them all,
+          // taking the same per-account locks as online verification (sorted, no deadlock).
+          const accounts =
+            body.paymentMethod === 'TRANSFER'
+              ? [...new Set(config.paymentDestinations.map((d) => d.id))].sort()
+              : [payment.destinationId];
+          for (const account of accounts)
+            await tx.execute(
+              sql`select pg_advisory_xact_lock(hashtextextended(${`payment:${account}:${transactionReference}`}, 0))`,
             );
+          const [used] = await ordersPaidWith(tx, accounts, transactionReference);
           if (used)
             throw new AppError(
               'PAYMENT_ALREADY_USED',

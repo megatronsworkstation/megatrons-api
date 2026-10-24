@@ -156,9 +156,10 @@ export const ProposedAccess = z
     }),
     requestedMinutes: z.int().nullable(),
     grantedMinutes: z.int().nullable(),
-    shortened: z
-      .boolean()
-      .meta({ description: 'Admin must send acknowledgedShortenedMinutes = grantedMinutes' }),
+    shortened: z.boolean().meta({
+      description:
+        'Admin must send acknowledgedShortenedMinutes: the grantedMinutes shown to the customer. Up to 5 minutes more than the time left at activation is accepted.',
+    }),
     daysTotal: z.int().nullable(),
   })
   .meta({ id: 'ProposedAccess' });
@@ -202,11 +203,10 @@ export const ConfirmAndCheckInBody = z.object({
   }),
   paymentDestinationId: z.string().meta({ description: 'Config id of the receiving account' }),
   receivedAmountKobo: z.int().positive(),
-  acknowledgedShortenedMinutes: z
-    .int()
-    .nonnegative()
-    .optional()
-    .meta({ description: 'Required when the hourly access would be shortened by closing (§4.2)' }),
+  acknowledgedShortenedMinutes: z.int().nonnegative().optional().meta({
+    description:
+      'Required when the hourly access would be shortened by closing (§4.2): the grantedMinutes shown to the customer. Accepted if it is the minutes left at activation or up to 5 more.',
+  }),
 });
 
 export const ConfirmAndCheckInResult = z

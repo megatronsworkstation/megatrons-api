@@ -48,9 +48,12 @@ export interface CustomerEventPayload {
 let realtimeAvailable: Promise<boolean> | undefined;
 
 async function hasRealtime(db: Executor): Promise<boolean> {
+  // In a savepoint too: even this probe must not be able to abort the caller's transaction.
   realtimeAvailable ??= db
-    .execute<{ ok: boolean }>(
-      sql`select to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null as ok`,
+    .transaction((sp) =>
+      sp.execute<{ ok: boolean }>(
+        sql`select to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null as ok`,
+      ),
     )
     .then((r) => r.rows[0]?.ok === true)
     .catch(() => {
