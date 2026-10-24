@@ -78,6 +78,13 @@
       "when": 1792806337503,
       "tag": "0010_receipt-reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1792808050634,
+      "tag": "0011_receipt-purge",
+      "breakpoints": true
     }
   ]
 }

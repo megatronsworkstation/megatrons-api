@@ -32,6 +32,11 @@ export async function receiptDownload(id: string, receiptId: string, userId?: st
     .select()
     .from(purchaseReceipts)
     .where(eq(purchaseReceipts.id, receiptId));
+  if (r!.purgedAt || !r!.storageKey)
+    throw new AppError(
+      'NOT_FOUND',
+      'This receipt file was deleted after the pass ended. Its details are kept.',
+    );
   return receiptStorage.download(r!.storageKey, r!.detectedContentType, r!.originalFilename);
 }
 export async function listMyPurchases(userId: string, query: typeof ListMyPurchasesQuery._output) {

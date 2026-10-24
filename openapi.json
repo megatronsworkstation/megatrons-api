@@ -52,6 +52,9 @@
       "name": "Admin · Sales"
     },
     {
+      "name": "Admin · Storage"
+    },
+    {
       "name": "Admin · Config"
     },
     {
@@ -5482,6 +5485,177 @@
         }
       }
     },
+    "/v1/admin/storage/receipts/cleanup": {
+      "get": {
+        "operationId": "previewReceiptCleanup",
+        "summary": "Preview deleting old receipt files",
+        "description": "Receipt files of orders whose passes all ended (expired, terminated, or past their deadline) more than `olderThanDays` ago, measured from the real end: terminatedAt, else expiresAt, else the last visit’s closing time.\n\nNever included: pending orders, verified orders not started yet, running passes, rejected and cancelled orders, and anything newer than the cutoff. `olderThanDays` is at least 90.\n\nReceipt rows and their details are kept; `purgedAt` is set and download links answer NOT_FOUND.\n\n**Admin only.**",
+        "tags": [
+          "Admin · Storage"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "olderThanDays",
+            "schema": {
+              "default": 90,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What a run would delete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptCleanupPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "runReceiptCleanup",
+        "summary": "Delete old receipt files",
+        "description": "Receipt files of orders whose passes all ended (expired, terminated, or past their deadline) more than `olderThanDays` ago, measured from the real end: terminatedAt, else expiresAt, else the last visit’s closing time.\n\nNever included: pending orders, verified orders not started yet, running passes, rejected and cancelled orders, and anything newer than the cutoff. `olderThanDays` is at least 90.\n\nReceipt rows and their details are kept; `purgedAt` is set and download links answer NOT_FOUND.\n\nDeletes in batches and counts storage failures without stopping. Each run is audited with the staff member, cutoff, counts and reason. Safe to repeat; if `remaining` is above 0, run again.\n\n**Admin only.**",
+        "tags": [
+          "Admin · Storage"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$",
+              "description": "Unique per logical write; retries reuse it (§7)"
+            },
+            "required": true,
+            "description": "Unique per logical write; retries reuse it (§7)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "olderThanDays": {
+                    "type": "integer",
+                    "minimum": 90,
+                    "maximum": 3650,
+                    "description": "Days since the pass ended. At least 90."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "olderThanDays"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Files deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptCleanupResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: IDEMPOTENCY_KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/config": {
       "get": {
         "operationId": "getAdminConfig",
@@ -6808,6 +6982,21 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "description": "ISO 8601 timestamp (UTC)",
             "example": "2026-10-02T09:15:00.000Z"
+          },
+          "purgedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when receipt cleanup deleted the file, some time after the pass ended. The details stay; the download link answers NOT_FOUND."
           }
         },
         "required": [
@@ -6816,7 +7005,8 @@
           "originalFilename",
           "contentType",
           "sizeBytes",
-          "uploadedAt"
+          "uploadedAt",
+          "purgedAt"
         ],
         "additionalProperties": false
       },
@@ -7793,6 +7983,21 @@
             "description": "ISO 8601 timestamp (UTC)",
             "example": "2026-10-02T09:15:00.000Z"
           },
+          "purgedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when receipt cleanup deleted the file, some time after the pass ended. The details stay; the download link answers NOT_FOUND."
+          },
           "checksum": {
             "type": "string"
           },
@@ -7842,6 +8047,7 @@
           "contentType",
           "sizeBytes",
           "uploadedAt",
+          "purgedAt",
           "checksum",
           "duplicateOf"
         ],
@@ -9086,6 +9292,123 @@
           "purchase",
           "session",
           "checkIn"
+        ],
+        "additionalProperties": false
+      },
+      "ReceiptCleanupPreview": {
+        "type": "object",
+        "properties": {
+          "olderThanDays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          },
+          "receipts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Receipt files that a run would delete"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "orders": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "oldestEndedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purgedSoFar": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Receipt files deleted by earlier runs"
+          },
+          "purgedBytesSoFar": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "olderThanDays",
+          "cutoff",
+          "receipts",
+          "bytes",
+          "orders",
+          "oldestEndedAt",
+          "purgedSoFar",
+          "purgedBytesSoFar"
+        ],
+        "additionalProperties": false
+      },
+      "ReceiptCleanupResult": {
+        "type": "object",
+        "properties": {
+          "olderThanDays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Files storage refused to delete; a later run retries them"
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Eligible files still left (failures, or the run hit its time limit). Run again."
+          }
+        },
+        "required": [
+          "olderThanDays",
+          "cutoff",
+          "deleted",
+          "bytes",
+          "failed",
+          "remaining"
         ],
         "additionalProperties": false
       },

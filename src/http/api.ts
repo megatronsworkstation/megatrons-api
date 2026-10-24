@@ -3,6 +3,7 @@ import { createDocument } from 'zod-openapi';
 import { ApiRouter } from './route.js';
 import { registerAdminConfigRoutes } from '../modules/admin/config.js';
 import { registerAdminEventRoutes } from '../modules/admin/events.js';
+import { registerReceiptCleanupRoutes } from '../modules/admin/receipt-cleanup.js';
 import { registerAdminUserRoutes } from '../modules/admin/users.js';
 import { registerAuthRoutes } from '../modules/auth/routes.js';
 import { registerAdminCatalogRoutes, registerCatalogRoutes } from '../modules/catalog/routes.js';
@@ -36,6 +37,7 @@ export function buildApi() {
   registerAdminPurchaseRoutes(adminApi);
   registerAdminSessionRoutes(adminApi);
   registerAdminSalesRoutes(adminApi);
+  registerReceiptCleanupRoutes(adminApi);
   registerAdminConfigRoutes(adminApi);
   registerAdminEventRoutes(adminApi);
 
@@ -71,6 +73,7 @@ export function buildApi() {
       { name: 'Admin · Vouchers' },
       { name: 'Admin · Sessions' },
       { name: 'Admin · Sales' },
+      { name: 'Admin · Storage' },
       { name: 'Admin · Config' },
       { name: 'Admin · Live updates' },
     ],

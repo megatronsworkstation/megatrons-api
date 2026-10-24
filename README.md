@@ -87,8 +87,14 @@ results and the boundary between local fixtures and live provider verification.
 
 ## Receipt storage and queued mail
 
-Apply migrations `0008_complete-main-workflows.sql`, `0009_desk-sales.sql` and
-`0010_receipt-reviews.sql` with `npm run db:migrate` before starting this version. 0008 is passing-tests' former 0006, renumbered
+Apply migrations `0008_complete-main-workflows.sql`, `0009_desk-sales.sql`,
+`0010_receipt-reviews.sql` and `0011_receipt-purge.sql` with `npm run db:migrate` before starting
+this version.
+
+`RECEIPT_STORAGE` picks the store: `s3` (any S3-compatible bucket, including Supabase's S3 endpoint)
+or `supabase` (Supabase Storage via supabase-js, with `SUPABASE_URL`, the server-only
+`SUPABASE_SERVICE_ROLE_KEY` and a private `SUPABASE_RECEIPTS_BUCKET`). When it is set, the chosen
+driver's settings are required at startup. 0008 is passing-tests' former 0006, renumbered
 to run after main's 0006/0007; it is guarded, so a database that already applied the old file is
 fine. Configure the private bucket with the `S3_*` settings in `.env.example`.
 Keep public access blocked and grant the service identity only object read/write/delete access
@@ -138,3 +144,11 @@ move to `ATTENDANCE_DAYS` when edited.
 plus a `desk_sales` row with the seller, amount received and change. With `checkIn: true` the
 pass starts and today's visit is recorded in the same transaction. Transfer and POS references
 pay for one order only.
+
+## Receipt cleanup
+
+`GET /v1/admin/storage/receipts/cleanup?olderThanDays=90` previews and
+`POST /v1/admin/storage/receipts/cleanup` (Idempotency-Key) deletes the files of every receipt
+version of orders whose passes all ended more than `olderThanDays` (at least 90) days ago. Pending,
+not-started, running, rejected and cancelled orders are left alone. Rows and metadata stay;
+`purgedAt` is set and download links answer NOT_FOUND. Runs are batched, audited and safe to repeat.

@@ -74,7 +74,8 @@ export const purchaseReceipts = pgTable(
       (): AnyPgColumn => purchaseSessions.id,
     ),
     version: integer('version').notNull(),
-    storageKey: text('storage_key').notNull(),
+    /** Null once the file is purged (see purgedAt); the row and its metadata stay. */
+    storageKey: text('storage_key'),
     originalFilename: text('original_filename'),
     detectedContentType: text('detected_content_type').notNull(),
     sizeBytes: integer('size_bytes').notNull(),
@@ -89,10 +90,16 @@ export const purchaseReceipts = pgTable(
     reviewReason: text('review_reason'),
     reviewedBy: uuid('reviewed_by').references(() => users.id),
     reviewedAt: tsz('reviewed_at'),
+    /** When the file was deleted by receipt cleanup after the pass ended. */
+    purgedAt: tsz('purged_at'),
   },
   (t) => [
     index('purchase_receipts_version_idx').on(t.purchaseSessionId, t.version),
     index('purchase_receipts_checksum_idx').on(t.checksum),
+    check(
+      'purchase_receipts_file_or_purged',
+      sql`(${t.storageKey} is null) = (${t.purgedAt} is not null)`,
+    ),
     check(
       'purchase_receipts_review_outcome',
       sql`${t.reviewOutcome} is null or ${t.reviewOutcome} in ('VERIFIED', 'REJECTED')`,

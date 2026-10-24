@@ -26,6 +26,10 @@ export const ReceiptMeta = z
     contentType: ReceiptContentType,
     sizeBytes: z.int(),
     uploadedAt: Timestamp,
+    purgedAt: Timestamp.nullable().meta({
+      description:
+        'Set when receipt cleanup deleted the file, some time after the pass ended. The details stay; the download link answers NOT_FOUND.',
+    }),
   })
   .meta({ id: 'ReceiptMeta' });
 

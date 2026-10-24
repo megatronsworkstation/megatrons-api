@@ -149,10 +149,10 @@ describe('private receipt persistence and ownership', () => {
     await db
       .update(receiptObjects)
       .set({ expiresAt: new Date(0) })
-      .where(eq(receiptObjects.storageKey, receipt!.storageKey));
+      .where(eq(receiptObjects.storageKey, receipt!.storageKey!));
     await cron().expect(200);
     expect((await fetch(orphan.url)).status).toBe(404);
-    const kept = await receiptStorage.download(receipt!.storageKey, 'image/png', 'r.png');
+    const kept = await receiptStorage.download(receipt!.storageKey!, 'image/png', 'r.png');
     expect((await fetch(kept.url)).status).toBe(200);
   });
   it('rolls back a failed storage write and permits retry with the same key', async () => {

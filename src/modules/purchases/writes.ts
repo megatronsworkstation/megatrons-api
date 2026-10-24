@@ -177,6 +177,7 @@ const receiptMeta = (r: typeof purchaseReceipts.$inferSelect) => ({
   contentType: r.detectedContentType,
   sizeBytes: r.sizeBytes,
   uploadedAt: r.uploadedAt.toISOString(),
+  purgedAt: r.purgedAt?.toISOString() ?? null,
 });
 
 export async function purchaseDetail(db: Executor, p: typeof purchaseSessions.$inferSelect) {
