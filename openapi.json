@@ -5656,6 +5656,54 @@
         }
       }
     },
+    "/v1/admin/storage/usage": {
+      "get": {
+        "operationId": "getStorageUsage",
+        "summary": "File storage used by receipts and by the whole project",
+        "description": "Aggregate queries only; nothing is listed through the storage API. Receipt figures come from receipt rows. `totalBytes` sums `storage.objects` in the Supabase database (all buckets, which is what the plan quota counts).\n\n**Admin only.**",
+        "tags": [
+          "Admin · Storage"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Storage usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUsage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/config": {
       "get": {
         "operationId": "getAdminConfig",
@@ -9409,6 +9457,71 @@
           "bytes",
           "failed",
           "remaining"
+        ],
+        "additionalProperties": false
+      },
+      "StorageUsage": {
+        "type": "object",
+        "properties": {
+          "driver": {
+            "type": "string",
+            "enum": [
+              "s3",
+              "supabase"
+            ]
+          },
+          "receiptsBytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Receipt files still stored (not purged)"
+          },
+          "receiptsCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "totalBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All files in the Supabase project, every bucket (storage.objects). Null with S3 or when it cannot be read."
+          },
+          "limitBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "STORAGE_LIMIT_BYTES; defaults to 1 GiB (Supabase Free) with the supabase driver"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "driver",
+          "receiptsBytes",
+          "receiptsCount",
+          "totalBytes",
+          "limitBytes",
+          "updatedAt"
         ],
         "additionalProperties": false
       },

@@ -66,6 +66,8 @@ const EnvSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
   /** A private bucket (no public access). */
   SUPABASE_RECEIPTS_BUCKET: z.string().optional(),
+  /** File storage limit shown to staff. Defaults to 1 GiB (Supabase Free) with RECEIPT_STORAGE=supabase. */
+  STORAGE_LIMIT_BYTES: z.coerce.number().int().positive().optional(),
 
   PLUNK_API_KEY: z.string().optional(),
   PLUNK_API_URL: z.string().url().default('https://next-api.useplunk.com'),

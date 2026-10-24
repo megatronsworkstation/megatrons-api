@@ -4,6 +4,7 @@ import { ApiRouter } from './route.js';
 import { registerAdminConfigRoutes } from '../modules/admin/config.js';
 import { registerAdminEventRoutes } from '../modules/admin/events.js';
 import { registerReceiptCleanupRoutes } from '../modules/admin/receipt-cleanup.js';
+import { registerStorageUsageRoutes } from '../modules/admin/storage-usage.js';
 import { registerAdminUserRoutes } from '../modules/admin/users.js';
 import { registerAuthRoutes } from '../modules/auth/routes.js';
 import { registerAdminCatalogRoutes, registerCatalogRoutes } from '../modules/catalog/routes.js';
@@ -38,6 +39,7 @@ export function buildApi() {
   registerAdminSessionRoutes(adminApi);
   registerAdminSalesRoutes(adminApi);
   registerReceiptCleanupRoutes(adminApi);
+  registerStorageUsageRoutes(adminApi);
   registerAdminConfigRoutes(adminApi);
   registerAdminEventRoutes(adminApi);
 
