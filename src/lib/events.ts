@@ -102,9 +102,16 @@ export async function emitCustomerEvent(db: Executor, event: CustomerEventPayloa
 }
 
 /**
+ * `admin:events` is a public Supabase channel (anyone with the anon key can join), so its
+ * broadcasts carry record ids only. The staff app refetches on each event; full payloads stay
+ * on the authenticated GET /v1/admin/events stream.
+ */
+const ADMIN_BROADCAST_KEYS = ['userId', 'purchaseId', 'usageSessionId', 'saleId'] as const;
+
+/**
  * Emit an event to the staff console. Call inside the business transaction.
  * 1. Inserts into admin_events (replayed by GET /v1/admin/events).
- * 2. Broadcasts on the `admin:events` Supabase Realtime topic.
+ * 2. Broadcasts ids on the `admin:events` Supabase Realtime topic.
  * Payload: ids and display fields only.
  */
 export async function emitAdminEvent(
@@ -114,7 +121,10 @@ export async function emitAdminEvent(
 ) {
   await db.insert(adminEvents).values({ type, payload });
 
-  const eventData = { type, at: new Date().toISOString(), ...payload };
-  await broadcast(db, 'admin:events', type, eventData);
-  realtimeBus.emit('admin', eventData);
+  const at = new Date().toISOString();
+  const ids = Object.fromEntries(
+    ADMIN_BROADCAST_KEYS.filter((k) => k in payload).map((k) => [k, payload[k]]),
+  );
+  await broadcast(db, 'admin:events', type, { type, at, ...ids });
+  realtimeBus.emit('admin', { type, at, ...payload });
 }

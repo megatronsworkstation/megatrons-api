@@ -59,6 +59,9 @@ describe('Supabase realtime broadcasts', () => {
       'admin:events PURCHASE_VERIFIED',
       `customer:${customer.id} PURCHASE_VERIFIED`,
     ]);
+    // The admin topic is public: ids only.
+    const toAdmin = sent.rows.find((r) => r.topic === 'admin:events')!;
+    expect(Object.keys(toAdmin.payload).sort()).toEqual(['at', 'purchaseId', 'type', 'userId']);
     const toCustomer = sent.rows.find((r) => r.topic.startsWith('customer:'))!;
     expect(toCustomer.payload).toMatchObject({
       paymentReference: p.paymentReference,
