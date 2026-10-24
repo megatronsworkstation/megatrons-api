@@ -1,7 +1,8 @@
 import { and, asc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { getDb, type Executor } from '../../db/client.js';
+import { getDb } from '../../db/client.js';
+import { ADMIN_EVENT_TYPES } from '../../lib/events.js';
 import { adminEvents, authSessions, users } from '../../db/schema/index.js';
 import type { ApiRouter } from '../../http/route.js';
 
@@ -12,28 +13,7 @@ import type { ApiRouter } from '../../http/route.js';
  * - Each stream polls, then closes before the function's max duration. EventSource
  *   reconnects automatically and sends Last-Event-ID, so no events are missed.
  */
-export const ADMIN_EVENT_TYPES = [
-  'PURCHASE_SUBMITTED', // first receipt: a new pending verification
-  'RECEIPT_REPLACED',
-  'PURCHASE_VERIFIED',
-  'PURCHASE_REJECTED',
-  'VOUCHER_REVOKED',
-  'SESSION_STARTED',
-  'CHECK_IN_RECORDED',
-  'SESSION_TERMINATED',
-  'SESSION_EXPIRED',
-  'USER_STATUS_CHANGED',
-] as const;
-export type AdminEventType = (typeof ADMIN_EVENT_TYPES)[number];
-
-/** Call inside the business transaction. Payload: ids and display fields only. */
-export async function emitAdminEvent(
-  db: Executor,
-  type: AdminEventType,
-  payload: Record<string, unknown>,
-) {
-  await db.insert(adminEvents).values({ type, payload });
-}
+export { ADMIN_EVENT_TYPES, emitAdminEvent, type AdminEventType } from '../../lib/events.js';
 
 export const sseTiming = {
   pollMs: 2_000,
@@ -172,12 +152,10 @@ export function registerAdminEventRoutes(api: ApiRouter) {
       status: 200,
       description: 'Event stream',
       contentType: 'text/event-stream',
-      schema: z
-        .string()
-        .meta({
-          example:
-            'id: 812-41\nevent: CHECK_IN_RECORDED\ndata: {"type":"CHECK_IN_RECORDED","at":"…","usageSessionId":"…"}\n\n',
-        }),
+      schema: z.string().meta({
+        example:
+          'id: 812-41\nevent: CHECK_IN_RECORDED\ndata: {"type":"CHECK_IN_RECORDED","at":"…","usageSessionId":"…"}\n\n',
+      }),
     },
     handler: async ({ req, res, auth }) => {
       await streamAdminEvents(req, res, auth!.sessionId);

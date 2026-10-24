@@ -12,7 +12,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, tsz, updatedAt } from './_shared.js';
-import { purchaseStatus } from './enums.js';
+import { deskPaymentMethod, purchaseStatus } from './enums.js';
 import { plans } from './catalog.js';
 import { users } from './users.js';
 import type { PaymentInstructionSnapshot, PlanSnapshot } from '../../types/snapshots.js';
@@ -70,10 +70,12 @@ export const purchaseReceipts = pgTable(
   'purchase_receipts',
   {
     id: id(),
-    purchaseSessionId: uuid('purchase_session_id')
-      .references((): AnyPgColumn => purchaseSessions.id),
+    purchaseSessionId: uuid('purchase_session_id').references(
+      (): AnyPgColumn => purchaseSessions.id,
+    ),
     version: integer('version').notNull(),
-    storageKey: text('storage_key').notNull(),
+    /** Null once the file is purged (see purgedAt); the row and its metadata stay. */
+    storageKey: text('storage_key'),
     originalFilename: text('original_filename'),
     detectedContentType: text('detected_content_type').notNull(),
     sizeBytes: integer('size_bytes').notNull(),
@@ -83,10 +85,25 @@ export const purchaseReceipts = pgTable(
       .notNull()
       .references(() => users.id),
     uploadedAt: tsz('uploaded_at').notNull().defaultNow(),
+    /** Outcome of the staff review of this version. Kept when the customer sends a new one. */
+    reviewOutcome: text('review_outcome'),
+    reviewReason: text('review_reason'),
+    reviewedBy: uuid('reviewed_by').references(() => users.id),
+    reviewedAt: tsz('reviewed_at'),
+    /** When the file was deleted by receipt cleanup after the pass ended. */
+    purgedAt: tsz('purged_at'),
   },
   (t) => [
     index('purchase_receipts_version_idx').on(t.purchaseSessionId, t.version),
     index('purchase_receipts_checksum_idx').on(t.checksum),
+    check(
+      'purchase_receipts_file_or_purged',
+      sql`(${t.storageKey} is null) = (${t.purgedAt} is not null)`,
+    ),
+    check(
+      'purchase_receipts_review_outcome',
+      sql`${t.reviewOutcome} is null or ${t.reviewOutcome} in ('VERIFIED', 'REJECTED')`,
+    ),
   ],
 );
 
@@ -119,3 +136,43 @@ export const receiptUploads = pgTable(
   ],
 );
 
+/** Durable journal for remote writes, including ambiguous PUT/commit outcomes. */
+export const receiptObjects = pgTable('receipt_objects', {
+  storageKey: text('storage_key').primaryKey(),
+  expiresAt: tsz('expires_at').notNull(),
+  createdAt: createdAt(),
+});
+
+/** A walk-in sale recorded by staff at the desk: who sold it and how it was paid. */
+export const deskSales = pgTable(
+  'desk_sales',
+  {
+    id: id(),
+    purchaseSessionId: uuid('purchase_session_id')
+      .notNull()
+      .unique()
+      .references(() => purchaseSessions.id),
+    soldBy: uuid('sold_by')
+      .notNull()
+      .references(() => users.id),
+    paymentMethod: deskPaymentMethod('payment_method').notNull(),
+    amountReceivedKobo: bigint('amount_received_kobo', { mode: 'number' }).notNull(),
+    /** Cash handed back when a customer paid more than the price. */
+    changeGivenKobo: bigint('change_given_kobo', { mode: 'number' }).notNull().default(0),
+    /** Bank or POS transaction reference; required unless paid in cash. */
+    transactionReference: text('transaction_reference'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('desk_sales_reference_uq').on(t.paymentMethod, t.transactionReference),
+    index('desk_sales_sold_by_idx').on(t.soldBy, t.createdAt),
+    check(
+      'desk_sales_reference_required',
+      sql`${t.paymentMethod} = 'CASH' or ${t.transactionReference} is not null`,
+    ),
+    check(
+      'desk_sales_amounts_valid',
+      sql`${t.amountReceivedKobo} > 0 and ${t.changeGivenKobo} >= 0`,
+    ),
+  ],
+);

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Email, Id } from '../../http/schemas.js';
+import { Email, Id, Timestamp } from '../../http/schemas.js';
 import { Me } from '../me/schemas.js';
 
 export const ReturnPath = z
@@ -29,10 +29,32 @@ export const AuthResult = z
 
 export const OAuthProviderParams = z.object({ provider: z.enum(['google', 'apple']) });
 
+/** base64url without padding: 43 characters for a SHA-256 digest. */
+export const HandoverChallenge = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/, 'Expected base64url(SHA-256(verifier)), 43 characters')
+  .meta({
+    description:
+      'base64url(SHA-256(verifier)). The app makes the verifier (32 random bytes, base64url), keeps it in an httpOnly cookie on its own origin, and later exchanges the handover code with it.',
+  });
+
 export const OAuthUrlQuery = z.object({
   intent: z.enum(['LOGIN', 'LINK']).default('LOGIN'),
   returnPath: ReturnPath.optional(),
+  handoverChallenge: HandoverChallenge,
 });
+
+export const HandoverBody = z.object({
+  code: z.string().max(200).meta({ description: 'The `code` from /auth/callback' }),
+  verifier: z.string().max(200).meta({ description: 'The verifier behind handoverChallenge' }),
+});
+
+export const HandoverResult = z
+  .object({
+    token: z.string().meta({ description: 'Session token; set it as the app’s session cookie' }),
+    expiresAt: Timestamp,
+  })
+  .meta({ id: 'HandoverResult' });
 
 export const OAuthUrl = z.object({ url: z.url() });
 

@@ -8,7 +8,13 @@ export async function createUser(overrides: Partial<typeof users.$inferInsert> =
   const email = `${uuidv7()}@test.local`;
   const [user] = await getDb()
     .insert(users)
-    .values({ email, emailNormalized: email, name: 'Test User', phone: '08012345678', ...overrides })
+    .values({
+      email,
+      emailNormalized: email,
+      name: 'Test User',
+      phone: '08012345678',
+      ...overrides,
+    })
     .returning();
   return user!;
 }
@@ -35,7 +41,7 @@ export async function createPlan() {
   return plan!;
 }
 
-export async function createPurchaseWithVoucher(userId: string) {
+export async function createPurchase(userId: string) {
   const plan = await createPlan();
   const snapshot: PlanSnapshot = {
     planId: plan.id,
@@ -70,5 +76,9 @@ export async function createPurchaseWithVoucher(userId: string) {
       },
     })
     .returning();
-  return { plan, snapshot, purchase: purchase!, voucher: { id: purchase!.id } };
+  return { plan, snapshot, purchase: purchase! };
+}
+
+export async function loginHeaders(userId: string) {
+  return { Cookie: await loginCookie(userId), Origin: 'http://localhost:3000' };
 }

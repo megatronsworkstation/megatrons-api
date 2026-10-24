@@ -1,3 +1,4 @@
+import { runMaintenance } from './maintenance.js';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { config } from '../../config/index.js';
@@ -113,10 +114,13 @@ export function registerSystemRoutes(api: ApiRouter) {
       schema: z.object({
         notificationsSent: z.int(),
         notificationsFailed: z.int(),
+        notificationsDeferred: z.boolean(),
         sessionsExpired: z.int(),
         requestKeysDeleted: z.int(),
         uploadsCleaned: z.int(),
+        uploadCleanupFailed: z.int(),
       }),
     },
+    handler: runMaintenance,
   });
 }

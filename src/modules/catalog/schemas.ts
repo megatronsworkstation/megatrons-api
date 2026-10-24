@@ -9,8 +9,12 @@ import {
   PlanStatus,
   Timestamp,
 } from '../../http/schemas.js';
+import { PLAN_ICONS } from './icons.js';
 
-export const PlanIcon = z.string().meta({ id: 'PlanIcon' });
+export const PlanIcon = z.enum(PLAN_ICONS).meta({
+  id: 'PlanIcon',
+  description: 'Lucide icon name. Each ACTIVE plan has its own.',
+});
 export const PlanColor = z
   .string()
   .regex(/^#[0-9A-Fa-f]{6}$/, 'Expected #RRGGBB')
@@ -69,15 +73,22 @@ const PlanFields = z.object({
   priceKobo: Kobo,
   durationValue: z.int().positive().max(366),
   durationUnit: DurationUnit,
-  dayCountingMode: z
-    .literal('ATTENDANCE_DAYS')
-    .optional()
-    .meta({ description: 'Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.' }),
+  icon: PlanIcon.optional().meta({
+    description:
+      'Must not be used by another ACTIVE plan. Omitted on create: the first free icon for the plan kind.',
+  }),
+  dayCountingMode: z.literal('ATTENDANCE_DAYS').nullable().optional().meta({
+    description:
+      'Required for multi-day plans. Passes count only the days the customer comes in, so ATTENDANCE_DAYS is the only value; CONSECUTIVE_DAYS is no longer accepted.',
+  }),
 });
 
-const dayRule = (p: { durationUnit?: string; durationValue?: number; dayCountingMode?: string }) =>
-  p.durationUnit !== 'DAYS' || (p.durationValue ?? 1) <= 1 || !!p.dayCountingMode;
-const hourRule = (p: { durationUnit?: string; dayCountingMode?: string }) =>
+const dayRule = (p: {
+  durationUnit?: string;
+  durationValue?: number;
+  dayCountingMode?: string | null;
+}) => p.durationUnit !== 'DAYS' || (p.durationValue ?? 1) <= 1 || !!p.dayCountingMode;
+const hourRule = (p: { durationUnit?: string; dayCountingMode?: string | null }) =>
   p.durationUnit !== 'HOURS' || !p.dayCountingMode;
 const hourMax = (p: { durationUnit?: string; durationValue?: number }) =>
   p.durationUnit !== 'HOURS' || (p.durationValue ?? 0) <= 24;
@@ -89,7 +100,9 @@ export const AddPlanBody = PlanFields.refine(dayRule, {
   .refine(hourRule, { path: ['dayCountingMode'], message: 'Not allowed for hourly plans' })
   .refine(hourMax, { path: ['durationValue'], message: 'Hourly plans must fit within one day' });
 
-export const UpdatePlanBody = PlanFields.partial()
+export const UpdatePlanBody = PlanFields.omit({ type: true })
+  .partial()
+  .extend({ type: z.enum(['BASIC', 'VIP', 'CONFERENCE', 'ADDON']).optional() })
   .refine((b) => Object.keys(b).length > 0, 'Provide at least one field');
 
 export const UpdateTypeBody = z.object({ perks: z.string() });

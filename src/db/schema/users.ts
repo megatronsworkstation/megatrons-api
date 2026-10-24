@@ -81,8 +81,6 @@ export const authSessions = pgTable(
   ],
 );
 
-
-
 /** §6.2 — short-lived OAuth state (serverless: no in-memory store). */
 export const oauthStates = pgTable(
   'oauth_states',
@@ -95,6 +93,8 @@ export const oauthStates = pgTable(
     userId: uuid('user_id').references(() => users.id),
     codeVerifier: text('code_verifier'),
     nonce: text('nonce'),
+    /** base64url(SHA-256(verifier)) from the app; the handover code is bound to it. */
+    handoverChallenge: text('handover_challenge'),
     returnPath: text('return_path').notNull().default('/'),
     expiresAt: tsz('expires_at').notNull(),
     consumedAt: tsz('consumed_at'),
@@ -110,4 +110,34 @@ export const emailVerifications = pgTable('email_verifications', {
   /** Raw provider response, for support debugging. */
   result: jsonb('result').notNull(),
   checkedAt: tsz('checked_at').notNull().defaultNow(),
+});
+
+/** New email stays pending until possession is proved; old credentials are then revoked. */
+export const pendingEmailChanges = pgTable('pending_email_changes', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id),
+  email: text('email').notNull(),
+  emailNormalized: text('email_normalized').notNull().unique(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: tsz('expires_at').notNull(),
+  createdAt: createdAt(),
+});
+
+/**
+ * One-time sign-in handover. The OAuth callback redirects the browser to the app with a code;
+ * the app's server exchanges it, with the verifier only that browser holds, for a session.
+ */
+export const authHandovers = pgTable('auth_handovers', {
+  id: id(),
+  codeHash: text('code_hash').notNull().unique(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  challenge: text('challenge').notNull(),
+  /** Wrong-verifier tries; the code is burned at the limit. */
+  attempts: integer('attempts').notNull().default(0),
+  expiresAt: tsz('expires_at').notNull(),
+  consumedAt: tsz('consumed_at'),
+  createdAt: createdAt(),
 });

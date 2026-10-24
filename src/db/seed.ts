@@ -26,7 +26,7 @@ async function seedAdmin() {
       type: 'ADMIN',
     })
     .onConflictDoUpdate({ target: users.emailNormalized, set: { type: 'ADMIN' } });
-  console.log(`Admin ready: ${email} (sign in with an email code).`);
+  console.log(`Admin ready: ${email} (sign in with Google using this email).`);
 }
 
 async function seedSamples() {
@@ -39,17 +39,17 @@ async function seedSamples() {
 
   const samplePlans = [
     { title: 'Basic 1 Hour', tier: 'BASIC', icon: 'clock', color: '#10B981', priceKobo: 100_000, durationValue: 1, durationUnit: 'HOURS', dayCountingMode: null },
-    { title: 'Basic 4 Hours', tier: 'BASIC', icon: 'clock', color: '#10B981', priceKobo: 300_000, durationValue: 4, durationUnit: 'HOURS', dayCountingMode: null },
+    { title: 'Basic 4 Hours', tier: 'BASIC', icon: 'timer', color: '#10B981', priceKobo: 300_000, durationValue: 4, durationUnit: 'HOURS', dayCountingMode: null },
     { title: 'Basic Daily', tier: 'BASIC', icon: 'sun', color: '#10B981', priceKobo: 450_000, durationValue: 1, durationUnit: 'DAYS', dayCountingMode: null },
-    { title: 'Basic Weekly', tier: 'BASIC', icon: 'calendar-week', color: '#10B981', priceKobo: 2_250_000, durationValue: 5, durationUnit: 'DAYS', dayCountingMode: 'ATTENDANCE_DAYS' },
-    { title: 'Basic Monthly', tier: 'BASIC', icon: 'calendar-month', color: '#10B981', priceKobo: 7_500_000, durationValue: 20, durationUnit: 'DAYS', dayCountingMode: 'ATTENDANCE_DAYS' },
+    { title: 'Basic Weekly', tier: 'BASIC', icon: 'calendar-range', color: '#10B981', priceKobo: 2_250_000, durationValue: 5, durationUnit: 'DAYS', dayCountingMode: 'ATTENDANCE_DAYS' },
+    { title: 'Basic Monthly', tier: 'BASIC', icon: 'calendar-days', color: '#10B981', priceKobo: 7_500_000, durationValue: 20, durationUnit: 'DAYS', dayCountingMode: 'ATTENDANCE_DAYS' },
 
-    { title: 'VIP 4 Hours', tier: 'VIP', icon: 'star', color: '#F59E0B', priceKobo: 500_000, durationValue: 4, durationUnit: 'HOURS', dayCountingMode: null },
-    { title: 'VIP Daily', tier: 'VIP', icon: 'star', color: '#F59E0B', priceKobo: 1_000_000, durationValue: 1, durationUnit: 'DAYS', dayCountingMode: null },
+    { title: 'VIP 4 Hours', tier: 'VIP', icon: 'crown', color: '#F59E0B', priceKobo: 500_000, durationValue: 4, durationUnit: 'HOURS', dayCountingMode: null },
+    { title: 'VIP Daily', tier: 'VIP', icon: 'gem', color: '#F59E0B', priceKobo: 1_000_000, durationValue: 1, durationUnit: 'DAYS', dayCountingMode: null },
     { title: 'VIP Weekly', tier: 'VIP', icon: 'star', color: '#F59E0B', priceKobo: 4_000_000, durationValue: 5, durationUnit: 'DAYS', dayCountingMode: 'ATTENDANCE_DAYS' },
-    { title: 'VIP Monthly', tier: 'VIP', icon: 'star', color: '#F59E0B', priceKobo: 15_000_000, durationValue: 20, durationUnit: 'DAYS', dayCountingMode: 'ATTENDANCE_DAYS' },
+    { title: 'VIP Monthly', tier: 'VIP', icon: 'sparkles', color: '#F59E0B', priceKobo: 15_000_000, durationValue: 20, durationUnit: 'DAYS', dayCountingMode: 'ATTENDANCE_DAYS' },
 
-    { title: '30-Capacity Hall', tier: 'CONFERENCE', icon: 'users', color: '#3B82F6', priceKobo: 5_000_000, durationValue: 1, durationUnit: 'DAYS', dayCountingMode: null },
+    { title: '30-Capacity Hall', tier: 'CONFERENCE', icon: 'presentation', color: '#3B82F6', priceKobo: 5_000_000, durationValue: 1, durationUnit: 'DAYS', dayCountingMode: null },
     { title: '50-Capacity Hall', tier: 'CONFERENCE', icon: 'users', color: '#3B82F6', priceKobo: 10_000_000, durationValue: 1, durationUnit: 'DAYS', dayCountingMode: null },
 
     { title: 'Laptop Add-on', tier: 'ADDON', icon: 'laptop', color: '#6B7280', priceKobo: 200_000, durationValue: 1, durationUnit: 'DAYS', dayCountingMode: null },

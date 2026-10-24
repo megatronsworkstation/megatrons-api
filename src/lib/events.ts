@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { sql } from 'drizzle-orm';
 import type { Executor } from '../db/client.js';
 import { adminEvents, customerEvents } from '../db/schema/index.js';
+import { logger } from './logger.js';
 
 /** In-process event bus for local dev / testing */
 export const realtimeBus = new EventEmitter();
@@ -20,7 +21,7 @@ export const CUSTOMER_EVENT_TYPES = [
 export type CustomerEventType = (typeof CUSTOMER_EVENT_TYPES)[number];
 
 export const ADMIN_EVENT_TYPES = [
-  'PURCHASE_SUBMITTED',
+  'PURCHASE_SUBMITTED', // first receipt: a new pending verification
   'RECEIPT_REPLACED',
   'PURCHASE_VERIFIED',
   'PURCHASE_REJECTED',
@@ -30,6 +31,9 @@ export const ADMIN_EVENT_TYPES = [
   'SESSION_TERMINATED',
   'SESSION_EXPIRED',
   'USER_STATUS_CHANGED',
+  'USER_ROLE_CHANGED',
+  'DESK_SALE_RECORDED',
+  'CONFIG_UPDATED',
 ] as const;
 
 export type AdminEventType = (typeof ADMIN_EVENT_TYPES)[number];
@@ -40,17 +44,51 @@ export interface CustomerEventPayload {
   payload: Record<string, unknown>;
 }
 
+/** Supabase installs realtime.send; plain Postgres (local, CI) does not. Checked once per pool. */
+let realtimeAvailable: Promise<boolean> | undefined;
+
+async function hasRealtime(db: Executor): Promise<boolean> {
+  // In a savepoint too: even this probe must not be able to abort the caller's transaction.
+  realtimeAvailable ??= db
+    .transaction((sp) =>
+      sp.execute<{ ok: boolean }>(
+        sql`select to_regprocedure('realtime.send(jsonb,text,text,boolean)') is not null as ok`,
+      ),
+    )
+    .then((r) => r.rows[0]?.ok === true)
+    .catch(() => {
+      realtimeAvailable = undefined;
+      return false;
+    });
+  return realtimeAvailable;
+}
+
 /**
- * Emit an event to a specific customer.
- * 1. Inserts into customer_events table in the provided DB transaction.
- * 2. Broadcasts directly via Supabase Realtime using Postgres realtime.send().
- * 3. Also dispatches through in-memory bus for local testing.
+ * Broadcast through Supabase Realtime. realtime.send writes to realtime.messages, so the
+ * broadcast commits (or rolls back) with the business transaction. It runs in a savepoint:
+ * a failed broadcast must never abort the caller's transaction. Channels are private: only
+ * clients whose token passes the realtime.messages policies (migration 0014) receive them.
  */
-export async function emitCustomerEvent(
-  db: Executor,
-  event: CustomerEventPayload,
-) {
-  // 1. Audit / persistence in Postgres
+async function broadcast(db: Executor, topic: string, event: string, data: object) {
+  if (!(await hasRealtime(db))) return;
+  try {
+    await db.transaction(async (sp) => {
+      await sp.execute(
+        sql`select realtime.send(${JSON.stringify(data)}::jsonb, ${event}, ${topic}, true)`,
+      );
+    });
+  } catch (err) {
+    logger.warn({ err, topic, event }, 'Supabase realtime broadcast failed');
+  }
+}
+
+/**
+ * Emit an event to a specific customer. Call inside the business transaction.
+ * 1. Inserts into customer_events (replayed by GET /v1/me/events).
+ * 2. Broadcasts on the `customer:<userId>` Supabase Realtime topic.
+ * 3. Also dispatches through the in-memory bus for local testing.
+ */
+export async function emitCustomerEvent(db: Executor, event: CustomerEventPayload) {
   await db.insert(customerEvents).values({
     userId: event.userId,
     type: event.type,
@@ -63,32 +101,21 @@ export async function emitCustomerEvent(
     at: new Date().toISOString(),
     ...event.payload,
   };
-
-  // 2. Broadcast natively via Supabase Realtime cluster (<40ms)
-  try {
-    const topic = `customer:${event.userId}`;
-    const payloadJson = JSON.stringify(eventData);
-    await db.execute(sql`
-      SELECT realtime.send(
-        ${payloadJson}::jsonb,
-        ${event.type},
-        ${topic},
-        false
-      )
-    `);
-  } catch (err) {
-    // Graceful fallback if testing in local DB without realtime extension
-    console.warn('Supabase realtime broadcast warning (customer):', err);
-  }
-
-  // 3. In-process push for dev/fallback
+  await broadcast(db, `customer:${event.userId}`, event.type, eventData);
   realtimeBus.emit(`customer:${event.userId}`, eventData);
 }
 
 /**
- * Emit an event to the staff/admin console.
- * 1. Inserts into admin_events table.
- * 2. Broadcasts directly via Supabase Realtime (admin:events channel).
+ * `admin:events` broadcasts carry record ids only. The channel is private to staff now, but the
+ * staff app only refetches on each event; full payloads stay on GET /v1/admin/events.
+ */
+const ADMIN_BROADCAST_KEYS = ['userId', 'purchaseId', 'usageSessionId', 'saleId'] as const;
+
+/**
+ * Emit an event to the staff console. Call inside the business transaction.
+ * 1. Inserts into admin_events (replayed by GET /v1/admin/events).
+ * 2. Broadcasts ids on the `admin:events` Supabase Realtime topic.
+ * Payload: ids and display fields only.
  */
 export async function emitAdminEvent(
   db: Executor,
@@ -97,26 +124,10 @@ export async function emitAdminEvent(
 ) {
   await db.insert(adminEvents).values({ type, payload });
 
-  const eventData = {
-    type,
-    at: new Date().toISOString(),
-    ...payload,
-  };
-
-  // 2. Broadcast natively via Supabase Realtime
-  try {
-    const payloadJson = JSON.stringify(eventData);
-    await db.execute(sql`
-      SELECT realtime.send(
-        ${payloadJson}::jsonb,
-        ${type},
-        'admin:events',
-        false
-      )
-    `);
-  } catch (err) {
-    console.warn('Supabase realtime broadcast warning (admin):', err);
-  }
-
-  realtimeBus.emit('admin', eventData);
+  const at = new Date().toISOString();
+  const ids = Object.fromEntries(
+    ADMIN_BROADCAST_KEYS.filter((k) => k in payload).map((k) => [k, payload[k]]),
+  );
+  await broadcast(db, 'admin:events', type, { type, at, ...ids });
+  realtimeBus.emit('admin', { type, at, ...payload });
 }

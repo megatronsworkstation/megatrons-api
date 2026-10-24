@@ -31,6 +31,9 @@
       "name": "Sessions"
     },
     {
+      "name": "Realtime"
+    },
+    {
       "name": "Admin · Customers"
     },
     {
@@ -47,6 +50,12 @@
     },
     {
       "name": "Admin · Sessions"
+    },
+    {
+      "name": "Admin · Sales"
+    },
+    {
+      "name": "Admin · Storage"
     },
     {
       "name": "Admin · Config"
@@ -122,7 +131,7 @@
       "get": {
         "operationId": "runCron",
         "summary": "Scheduled maintenance (Vercel Cron)",
-        "description": "Retries due notification jobs, expires sessions past their deadline, and removes expired request keys, rate-limit windows and unclaimed uploads. Authenticated with `Authorization: Bearer $CRON_SECRET`.\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Retries due notification jobs, expires sessions past their deadline, and removes expired request keys, rate-limit windows and unclaimed uploads. Authenticated with `Authorization: Bearer $CRON_SECRET`.",
         "tags": [
           "System"
         ],
@@ -150,6 +159,9 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "notificationsDeferred": {
+                      "type": "boolean"
+                    },
                     "sessionsExpired": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -164,14 +176,21 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "uploadCleanupFailed": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
                     "notificationsSent",
                     "notificationsFailed",
+                    "notificationsDeferred",
                     "sessionsExpired",
                     "requestKeysDeleted",
-                    "uploadsCleaned"
+                    "uploadsCleaned",
+                    "uploadCleanupFailed"
                   ],
                   "additionalProperties": false
                 }
@@ -187,16 +206,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -205,7 +214,7 @@
       "get": {
         "operationId": "getOAuthURL",
         "summary": "Start Google sign-in",
-        "description": "Generates Google OAuth URL with state and PKCE.",
+        "description": "Generates the Google OAuth URL with state and PKCE. `handoverChallenge` is required: the sign-in ends with a one-time code that only the verifier behind it can exchange (POST /v1/auth/handover).",
         "tags": [
           "Auth"
         ],
@@ -243,6 +252,17 @@
               "maxLength": 1000,
               "description": "Relative path or absolute URL on an allowed web origin"
             }
+          },
+          {
+            "in": "query",
+            "name": "handoverChallenge",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "description": "base64url(SHA-256(verifier)). The app makes the verifier (32 random bytes, base64url), keeps it in an httpOnly cookie on its own origin, and later exchanges the handover code with it."
+            },
+            "required": true,
+            "description": "base64url(SHA-256(verifier)). The app makes the verifier (32 random bytes, base64url), keeps it in an httpOnly cookie on its own origin, and later exchanges the handover code with it."
           }
         ],
         "responses": {
@@ -289,11 +309,69 @@
         }
       }
     },
+    "/v1/auth/oauth/{provider}/authorize": {
+      "get": {
+        "operationId": "authorizeOAuth",
+        "summary": "Bind sign-in to this browser, then redirect to Google",
+        "description": "The `url` from getOAuthURL points here. Opened as a top-level navigation on API_URL, it sets a short-lived cookie on the same origin as the callback and redirects to Google. Each state binds once.",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "google",
+                "apple"
+              ]
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to Google, or to the web app sign-in page with `error`",
+            "headers": {
+              "Location": {
+                "required": true,
+                "description": "Google authorization URL",
+                "schema": {
+                  "type": "string",
+                  "description": "Google authorization URL"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/oauth/{provider}/callback": {
       "get": {
         "operationId": "completeOAuth",
         "summary": "OAuth redirect target (Google)",
-        "description": "Handles the Google OAuth callback.",
+        "description": "Handles the Google OAuth callback and redirects to `<app>/auth/callback?code=<one-time code>&returnPath=…`. No session token is put in any URL; the app exchanges the code at POST /v1/auth/handover. Errors redirect to the app’s sign-in page with `error`.",
         "tags": [
           "Auth"
         ],
@@ -393,6 +471,86 @@
         }
       }
     },
+    "/v1/auth/handover": {
+      "post": {
+        "operationId": "exchangeAuthHandover",
+        "summary": "Exchange a sign-in handover code for a session (app servers)",
+        "description": "After Google sign-in the browser lands on `<app>/auth/callback?code=…&returnPath=…`. The app’s server posts that `code` with the `verifier` whose base64url(SHA-256) it sent as `handoverChallenge` to getOAuthURL, and sets the returned token as its own session cookie.\n\nA code works once, for two minutes, with that verifier only (five wrong tries burn it), and only while the user is active. Every failure is the same 400 AUTH_CHALLENGE_INVALID. No cookie is set; call it server-side, without an Origin header.",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "The `code` from /auth/callback"
+                  },
+                  "verifier": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "The verifier behind handoverChallenge"
+                  }
+                },
+                "required": [
+                  "code",
+                  "verifier"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoverResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error codes: AUTH_CHALLENGE_INVALID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error codes: RATE_LIMITED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/logout": {
       "post": {
         "operationId": "logout",
@@ -422,6 +580,89 @@
           },
           "403": {
             "description": "Error codes: ACCOUNT_INACTIVE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/email-change/confirm": {
+      "post": {
+        "operationId": "confirmEmailChange",
+        "summary": "Verify a pending email change",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Email verified; previous logins revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "accepted"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error codes: AUTH_CHALLENGE_INVALID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
             "content": {
               "application/json": {
                 "schema": {
@@ -843,7 +1084,7 @@
       "post": {
         "operationId": "checkoutPlanPurchases",
         "summary": "Checkout multiple plan purchases with receipt upload in one atomic action",
-        "description": "Atomically creates purchase sessions with status PENDING_VERIFICATION and saves the uploaded receipt.",
+        "description": "Atomically creates purchase sessions with status PENDING_VERIFICATION and stores the receipt and its metadata. The receipt is stored privately before the order commits.",
         "tags": [
           "Purchases"
         ],
@@ -865,6 +1106,16 @@
             "description": "Unique per logical write; retries reuse it (§7)"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutForm"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Checkout order created with receipt (PENDING_VERIFICATION)",
@@ -935,7 +1186,17 @@
             }
           },
           "409": {
-            "description": "Error codes: PLAN_UNAVAILABLE, IDEMPOTENCY_KEY_REUSED",
+            "description": "Error codes: PLAN_UNAVAILABLE, INVALID_STATE, IDEMPOTENCY_KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Error codes: PAYLOAD_TOO_LARGE",
             "content": {
               "application/json": {
                 "schema": {
@@ -961,7 +1222,7 @@
       "post": {
         "operationId": "uploadPlanPurchaseReceipt",
         "summary": "Submit (or replace) the uploaded receipt via multipart/form-data",
-        "description": "Uploads a receipt image directly to the API.\n\nOn the first receipt: the purchase becomes PENDING_VERIFICATION and one UNUSED voucher is issued in the same transaction (§3.2). Later receipts add versions and keep the voucher code (§3.3).",
+        "description": "Uploads a receipt image directly to the API.\n\nThe first receipt moves the order to PENDING_VERIFICATION. Later receipts add versions across the order.\n\nA REJECTED order takes a new receipt too: the whole order goes back to PENDING_VERIFICATION and the rejection reason is cleared, while the rejection stays on the earlier receipt version (admin `receipts[].review`). VERIFIED and CANCELLED orders are locked.",
         "tags": [
           "Purchases"
         ],
@@ -996,9 +1257,19 @@
             "description": "Unique per logical write; retries reuse it (§7)"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptForm"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
-            "description": "Receipt saved; voucher issued or unchanged",
+            "description": "Receipt stored",
             "content": {
               "application/json": {
                 "schema": {
@@ -1213,7 +1484,6 @@
       "get": {
         "operationId": "getMyPurchaseSession",
         "summary": "One of my purchases, with receipt history",
-        "description": "_Status: not implemented yet (returns 501)._",
         "tags": [
           "Purchases"
         ],
@@ -1287,16 +1557,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -1305,7 +1565,6 @@
       "get": {
         "operationId": "getMyReceiptUrl",
         "summary": "Download link for one of my receipts",
-        "description": "_Status: not implemented yet (returns 501)._",
         "tags": [
           "Purchases"
         ],
@@ -1385,16 +1644,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -1586,6 +1835,64 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/realtime/token": {
+      "get": {
+        "operationId": "getRealtimeToken",
+        "summary": "Token for private Supabase Realtime channels",
+        "description": "Pass it to supabase-js as `accessToken` and join with `{ config: { private: true } }`.\n\nCustomers can read only `customer:<their id>`; staff can also read `admin:events`. Valid for an hour; fetch a new one before it expires.\n\nAnswers 501 when SUPABASE_JWT_SECRET is not configured; apps then poll instead.",
+        "tags": [
+          "Realtime"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Realtime token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeToken"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -1791,7 +2098,7 @@
       "post": {
         "operationId": "addUser",
         "summary": "Create a customer account",
-        "description": "Always creates a USER. Admin roles are provisioned via the restricted seed process (§2.2). The customer claims the account by verifying the email.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Always creates a USER; make an existing account staff with changeUserRole. The customer claims the account by verifying the email.\n\n**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -1886,16 +2193,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -1904,7 +2201,7 @@
       "get": {
         "operationId": "getUser",
         "summary": "Get a customer",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -1978,23 +2275,13 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       },
       "patch": {
         "operationId": "updateUser",
         "summary": "Update customer profile fields",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -2113,16 +2400,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -2131,7 +2408,7 @@
       "post": {
         "operationId": "suspendUser",
         "summary": "Suspend: block login and check-in",
-        "description": "Revokes all logins. Usage deadlines keep running; terminate the session separately if needed (§9.1).\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Revokes all logins. Usage deadlines keep running; terminate the session separately if needed (§9.1).\n\n**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -2236,16 +2513,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -2254,7 +2521,7 @@
       "post": {
         "operationId": "reactivateUser",
         "summary": "Restore access",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -2359,9 +2626,117 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/admin/users/{id}/role": {
+      "post": {
+        "operationId": "changeUserRole",
+        "summary": "Make an existing account staff, or remove staff access",
+        "description": "The change applies on the next request: staff routes check the role every time. The reason is kept in the audit log.\n\nYou cannot change your own role, and the BOOTSTRAP_ADMIN_EMAIL account always stays staff.\n\n**Admin only.**",
+        "tags": [
+          "Admin · Customers"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "Opaque identifier",
+              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+            },
+            "required": true,
+            "description": "Opaque identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "description": "ADMIN makes the account staff; USER removes staff access",
+                    "$ref": "#/components/schemas/UserRole"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500,
+                    "description": "Required reason, kept in the audit log"
+                  }
+                },
+                "required": [
+                  "role",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Role updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
           },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: FORBIDDEN, ACCOUNT_INACTIVE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
             "content": {
               "application/json": {
                 "schema": {
@@ -2377,7 +2752,7 @@
       "post": {
         "operationId": "deleteUser",
         "summary": "Deactivate (the spec's deleteUser)",
-        "description": "Revokes login access and keeps every referenced record.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Revokes login access and keeps every referenced record.\n\n**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -2475,16 +2850,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -2693,10 +3058,21 @@
                   "durationUnit": {
                     "$ref": "#/components/schemas/DurationUnit"
                   },
+                  "icon": {
+                    "description": "Must not be used by another ACTIVE plan. Omitted on create: the first free icon for the plan kind.",
+                    "$ref": "#/components/schemas/PlanIcon"
+                  },
                   "dayCountingMode": {
-                    "description": "Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.",
-                    "type": "string",
-                    "const": "ATTENDANCE_DAYS"
+                    "description": "Required for multi-day plans. Passes count only the days the customer comes in, so ATTENDANCE_DAYS is the only value; CONSECUTIVE_DAYS is no longer accepted.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "ATTENDANCE_DAYS"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -2777,7 +3153,7 @@
       "get": {
         "operationId": "adminGetPlan",
         "summary": "Get a plan",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Plans & perks"
         ],
@@ -2851,16 +3227,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       },
@@ -2903,16 +3269,6 @@
                     "minLength": 2,
                     "maxLength": 80
                   },
-                  "type": {
-                    "default": "BASIC",
-                    "type": "string",
-                    "enum": [
-                      "BASIC",
-                      "VIP",
-                      "CONFERENCE",
-                      "ADDON"
-                    ]
-                  },
                   "priceKobo": {
                     "type": "integer",
                     "exclusiveMinimum": 0,
@@ -2928,10 +3284,30 @@
                   "durationUnit": {
                     "$ref": "#/components/schemas/DurationUnit"
                   },
+                  "icon": {
+                    "description": "Must not be used by another ACTIVE plan. Omitted on create: the first free icon for the plan kind.",
+                    "$ref": "#/components/schemas/PlanIcon"
+                  },
                   "dayCountingMode": {
-                    "description": "Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.",
+                    "description": "Required for multi-day plans. Passes count only the days the customer comes in, so ATTENDANCE_DAYS is the only value; CONSECUTIVE_DAYS is no longer accepted.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "const": "ATTENDANCE_DAYS"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": {
                     "type": "string",
-                    "const": "ATTENDANCE_DAYS"
+                    "enum": [
+                      "BASIC",
+                      "VIP",
+                      "CONFERENCE",
+                      "ADDON"
+                    ]
                   }
                 }
               }
@@ -3565,7 +3941,7 @@
       "get": {
         "operationId": "getPurchaseSession",
         "summary": "Purchase detail with receipt history and review",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Purchases"
         ],
@@ -3639,16 +4015,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -3657,7 +4023,7 @@
       "get": {
         "operationId": "getReceiptUrl",
         "summary": "Download link for a receipt",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Purchases"
         ],
@@ -3744,16 +4110,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -3762,7 +4118,7 @@
       "post": {
         "operationId": "rejectPurchase",
         "summary": "Reject a pending purchase",
-        "description": "Revokes the unused voucher, saves the reason and queues the customer email with support contacts (§3.7).\n\n**Admin only.**",
+        "description": "Rejects all pending items in the payment order and saves the customer-facing reason.\n\n**Admin only.**",
         "tags": [
           "Admin · Purchases"
         ],
@@ -3864,7 +4220,7 @@
             }
           },
           "409": {
-            "description": "Error codes: INVALID_STATE, RECEIPT_CHANGED, IDEMPOTENCY_KEY_REUSED",
+            "description": "Error codes: INVALID_STATE, RECEIPT_CHANGED, PAYMENT_ALREADY_USED, IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {
@@ -3890,7 +4246,7 @@
       "post": {
         "operationId": "verifyPurchase",
         "summary": "Verify and approve a pending purchase",
-        "description": "Marks the purchase as verified and activates the voucher.\n\n**Admin only.**",
+        "description": "Marks every item in the payment order as verified.\n\n**Admin only.**",
         "tags": [
           "Admin · Purchases"
         ],
@@ -3940,7 +4296,9 @@
                     "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
                   },
                   "verifiedPaymentReference": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 100
                   }
                 }
               }
@@ -3989,7 +4347,7 @@
             }
           },
           "409": {
-            "description": "Error codes: INVALID_STATE, RECEIPT_CHANGED, IDEMPOTENCY_KEY_REUSED",
+            "description": "Error codes: INVALID_STATE, RECEIPT_CHANGED, PAYMENT_ALREADY_USED, IDEMPOTENCY_KEY_REUSED",
             "content": {
               "application/json": {
                 "schema": {
@@ -4015,7 +4373,7 @@
       "get": {
         "operationId": "getCheckInDetails",
         "summary": "First check-in screen: payment evidence, eligibility, proposed access",
-        "description": "Read-only. Also used for returning customers: if the purchase is already activated, `activeSession` points at the session to check into.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Read-only. Also used for returning customers: if the purchase is already activated, `activeSession` points at the session to check into.\n\n**Admin only.**",
         "tags": [
           "Admin · Check-in"
         ],
@@ -4089,16 +4447,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -4107,7 +4455,7 @@
       "post": {
         "operationId": "confirmAndCheckIn",
         "summary": "Verify payment, start session and record first attendance",
-        "description": "All-or-nothing (§10.2): purchase → VERIFIED → REDEEMED, usage session created, first check-in, audit entry and activation email.\n\nRechecks everything at commit: account status, latest receipt, amount, payment reference reuse, opening hours, active session and the shortened-time acknowledgement.\n\nRepeating a completed activation returns the existing result with `alreadyActivated: true`.\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "All-or-nothing (§10.2): payment order verified, usage session created, first check-in, audit entry and activation email.\n\nRechecks everything at commit: account status, latest receipt, amount, payment reference reuse, opening hours, active session and the shortened-time acknowledgement.\n\nRepeating a completed activation returns the existing result with `alreadyActivated: true`.\n\n**Admin only.**",
         "tags": [
           "Admin · Check-in"
         ],
@@ -4166,7 +4514,7 @@
                     "maximum": 9007199254740991
                   },
                   "acknowledgedShortenedMinutes": {
-                    "description": "Required when the hourly access would be shortened by closing (§4.2)",
+                    "description": "Required when the hourly access would be shortened by closing (§4.2): the grantedMinutes shown to the customer. Accepted if it is the minutes left at activation or up to 5 more.",
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
@@ -4243,16 +4591,6 @@
                 }
               }
             }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
           }
         }
       }
@@ -4261,7 +4599,7 @@
       "post": {
         "operationId": "checkInExistingSession",
         "summary": "Record today's attendance on an existing session",
-        "description": "Idempotent per WAT date: a repeat arrival returns the existing record without using another day (§3.6, §4.5).\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "Idempotent per WAT date: a repeat arrival returns the existing record without using another day (§3.6, §4.5).\n\n**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -4349,16 +4687,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -4596,6 +4924,11 @@
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                     "description": "Opaque identifier",
                     "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+                  },
+                  "acknowledgedShortenedMinutes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -4647,6 +4980,26 @@
               }
             }
           },
+          "404": {
+            "description": "Error codes: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: INVALID_STATE, OUTSIDE_OPENING_HOURS, USER_HAS_ACTIVE_SESSION, INSUFFICIENT_TIME_BEFORE_CLOSING, SESSION_EXPIRED, SESSION_TERMINATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
             "content": {
@@ -4664,7 +5017,7 @@
       "get": {
         "operationId": "listPastSessions",
         "summary": "Past and current sessions",
-        "description": "**Admin only.**",
+        "description": "Every session, including active ones. Narrow with `status` (ACTIVE, EXPIRED or TERMINATED).\n\n**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -4839,7 +5192,7 @@
       "get": {
         "operationId": "getSession",
         "summary": "Session detail: terms, payment links, attendance dates",
-        "description": "**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -4906,16 +5259,6 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -5061,7 +5404,7 @@
       "get": {
         "operationId": "listTodayCheckIns",
         "summary": "Today's attendance (WAT)",
-        "description": "A record of arrivals; not a live occupancy count (§2.1).\n\n**Admin only.**\n\n_Status: not implemented yet (returns 501)._",
+        "description": "A record of arrivals; not a live occupancy count (§2.1).\n\n**Admin only.**",
         "tags": [
           "Admin · Sessions"
         ],
@@ -5198,9 +5541,318 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/admin/sales": {
+      "post": {
+        "operationId": "createDeskSale",
+        "summary": "Record a walk-in sale (cash, transfer or POS)",
+        "description": "Creates a verified purchase for the customer and records how it was paid and which staff member sold it.\n\nWith `checkIn: true` the pass starts and today’s visit is recorded in the same transaction; if check-in is refused (closed, active pass, shortened time not acknowledged) nothing is sold.\n\nA transfer or POS reference can pay for one order only.\n\n**Admin only.**",
+        "tags": [
+          "Admin · Sales"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$",
+              "description": "Unique per logical write; retries reuse it (§7)"
+            },
+            "required": true,
+            "description": "Unique per logical write; retries reuse it (§7)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeskSaleBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskSaleResult"
+                }
+              }
+            }
           },
-          "501": {
-            "description": "Error codes: NOT_IMPLEMENTED",
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: PLAN_UNAVAILABLE, PAYMENT_AMOUNT_MISMATCH, PAYMENT_ALREADY_USED, USER_HAS_ACTIVE_SESSION, OUTSIDE_OPENING_HOURS, INSUFFICIENT_TIME_BEFORE_CLOSING, IDEMPOTENCY_KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/storage/receipts/cleanup": {
+      "get": {
+        "operationId": "previewReceiptCleanup",
+        "summary": "Preview deleting old receipt files",
+        "description": "Receipt files of orders whose passes all ended (expired, terminated, or past their deadline) more than `olderThanDays` ago, measured from the real end: terminatedAt, else expiresAt, else the last visit’s closing time.\n\nNever included: pending orders, verified orders not started yet, running passes, rejected and cancelled orders, and anything newer than the cutoff. `olderThanDays` is at least 90.\n\nReceipt rows and their details are kept; `purgedAt` is set and download links answer NOT_FOUND.\n\n**Admin only.**",
+        "tags": [
+          "Admin · Storage"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "olderThanDays",
+            "schema": {
+              "default": 90,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What a run would delete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptCleanupPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "runReceiptCleanup",
+        "summary": "Delete old receipt files",
+        "description": "Receipt files of orders whose passes all ended (expired, terminated, or past their deadline) more than `olderThanDays` ago, measured from the real end: terminatedAt, else expiresAt, else the last visit’s closing time.\n\nNever included: pending orders, verified orders not started yet, running passes, rejected and cancelled orders, and anything newer than the cutoff. `olderThanDays` is at least 90.\n\nReceipt rows and their details are kept; `purgedAt` is set and download links answer NOT_FOUND.\n\nDeletes in batches and counts storage failures without stopping. Each run is audited with the staff member, cutoff, counts and reason. Safe to repeat; if `remaining` is above 0, run again.\n\n**Admin only.**",
+        "tags": [
+          "Admin · Storage"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$",
+              "description": "Unique per logical write; retries reuse it (§7)"
+            },
+            "required": true,
+            "description": "Unique per logical write; retries reuse it (§7)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "olderThanDays": {
+                    "type": "integer",
+                    "minimum": 90,
+                    "maximum": 3650,
+                    "description": "Days since the pass ended. At least 90."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "olderThanDays"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Files deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptCleanupResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: IDEMPOTENCY_KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/storage/usage": {
+      "get": {
+        "operationId": "getStorageUsage",
+        "summary": "File storage used by receipts and by the whole project",
+        "description": "Aggregate queries only; nothing is listed through the storage API. Receipt figures come from receipt rows. `totalBytes` sums `storage.objects` in the Supabase database (all buckets, which is what the plan quota counts).\n\n**Admin only.**",
+        "tags": [
+          "Admin · Storage"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Storage usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageUsage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -5262,7 +5914,7 @@
       "patch": {
         "operationId": "updateAdminConfig",
         "summary": "Update dynamic business configuration",
-        "description": "Updates schedules, date overrides, payment destinations, policies and support contacts.\n\n**Admin only.**",
+        "description": "Updates opening hours, date overrides, payment destinations, the late hourly policy and support contacts. Each section sent replaces that section.\n\nThe merged settings are validated like megatron.config.ts: real dates, open before close, no duplicate dates, unique destination ids and at least one active destination.\n\n**Admin only.**",
         "tags": [
           "Admin · Config"
         ],
@@ -5330,7 +5982,7 @@
       "get": {
         "operationId": "streamAdminEvents",
         "summary": "Live admin updates (Server-Sent Events)",
-        "description": "Open with `new EventSource(url, { withCredentials: true })`. Each message has `id`, `event` (one of the types below) and JSON `data` with `type`, `at` and record ids.\n\nEvent types: `PURCHASE_SUBMITTED`, `RECEIPT_REPLACED`, `PURCHASE_VERIFIED`, `PURCHASE_REJECTED`, `VOUCHER_REVOKED`, `SESSION_STARTED`, `CHECK_IN_RECORDED`, `SESSION_TERMINATED`, `SESSION_EXPIRED`, `USER_STATUS_CHANGED`.\n\nThe server closes the stream every ~4.5 minutes (Vercel function limit). The browser reconnects automatically and resumes from `Last-Event-ID`, so no events are lost. `auth-revoked` means sign in again.\n\nTreat events as \"something changed\" signals: refetch the affected list or record.\n\n**Admin only.**",
+        "description": "Open with `new EventSource(url, { withCredentials: true })`. Each message has `id`, `event` (one of the types below) and JSON `data` with `type`, `at` and record ids.\n\nEvent types: `PURCHASE_SUBMITTED`, `RECEIPT_REPLACED`, `PURCHASE_VERIFIED`, `PURCHASE_REJECTED`, `VOUCHER_REVOKED`, `SESSION_STARTED`, `CHECK_IN_RECORDED`, `SESSION_TERMINATED`, `SESSION_EXPIRED`, `USER_STATUS_CHANGED`, `USER_ROLE_CHANGED`, `DESK_SALE_RECORDED`, `CONFIG_UPDATED`.\n\nThe server closes the stream every ~4.5 minutes (Vercel function limit). The browser reconnects automatically and resumes from `Last-Event-ID`, so no events are lost. `auth-revoked` means sign in again.\n\nTreat events as \"something changed\" signals: refetch the affected list or record.\n\n**Admin only.**",
         "tags": [
           "Admin · Live updates"
         ],
@@ -5385,6 +6037,43 @@
           "DAYS"
         ]
       },
+      "CheckoutForm": {
+        "type": "object",
+        "properties": {
+          "receipt": {
+            "type": "string",
+            "format": "binary",
+            "description": "JPEG, PNG or PDF, at most 4 MiB. The declared type must match the file content."
+          },
+          "items": {
+            "type": "string",
+            "description": "JSON array of `{ planId, quantity }`, 1 to 100 passes in total",
+            "example": "[{\"planId\":\"0192…\",\"quantity\":2}]"
+          },
+          "paymentReference": {
+            "description": "Reference the customer used on the transfer. Generated when omitted.",
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "receipt",
+          "items"
+        ]
+      },
+      "ReceiptForm": {
+        "type": "object",
+        "properties": {
+          "receipt": {
+            "type": "string",
+            "format": "binary",
+            "description": "JPEG, PNG or PDF, at most 4 MiB. The declared type must match the file content."
+          }
+        },
+        "required": [
+          "receipt"
+        ]
+      },
       "PurchaseStatus": {
         "type": "string",
         "enum": [
@@ -5417,15 +6106,111 @@
           "ARCHIVED"
         ]
       },
+      "PlanIcon": {
+        "type": "string",
+        "enum": [
+          "clock",
+          "timer",
+          "hourglass",
+          "sun",
+          "sunrise",
+          "sunset",
+          "moon",
+          "calendar",
+          "calendar-days",
+          "calendar-range",
+          "calendar-check",
+          "calendar-heart",
+          "crown",
+          "gem",
+          "star",
+          "sparkles",
+          "rocket",
+          "briefcase",
+          "laptop",
+          "monitor",
+          "coffee",
+          "users",
+          "presentation",
+          "door-open",
+          "armchair",
+          "lock",
+          "key-round",
+          "zap",
+          "leaf",
+          "building-2",
+          "mic",
+          "headphones"
+        ],
+        "description": "Lucide icon name. Each ACTIVE plan has its own."
+      },
+      "DeskSaleBody": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Opaque identifier",
+            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+          },
+          "planId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Opaque identifier",
+            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+          },
+          "paymentMethod": {
+            "$ref": "#/components/schemas/DeskPaymentMethod"
+          },
+          "amountReceivedKobo": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Cash may exceed the price (the change is recorded); TRANSFER and POS must equal it",
+            "example": 500000
+          },
+          "transactionReference": {
+            "description": "Bank or POS transaction reference. Required for TRANSFER and POS; ignored for CASH.",
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 100
+          },
+          "checkIn": {
+            "default": false,
+            "description": "Start the pass and record today's visit in the same step",
+            "type": "boolean"
+          },
+          "acknowledgedShortenedMinutes": {
+            "description": "With checkIn on an hourly pass near closing: the grantedMinutes shown to the customer (up to 5 more than the minutes left is accepted)",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "userId",
+          "planId",
+          "paymentMethod",
+          "amountReceivedKobo"
+        ]
+      },
+      "DeskPaymentMethod": {
+        "type": "string",
+        "enum": [
+          "CASH",
+          "TRANSFER",
+          "POS"
+        ]
+      },
       "UpdateAdminConfigBody": {
         "type": "object",
         "properties": {
           "dayCountingMode": {
+            "description": "Multi-day passes count only the days the customer comes in. This is the only mode; other values are rejected.",
             "type": "string",
-            "enum": [
-              "ATTENDANCE_DAYS",
-              "CALENDAR_DAYS"
-            ]
+            "const": "ATTENDANCE_DAYS"
           },
           "lateHourlyPolicy": {
             "type": "string",
@@ -5439,42 +6224,223 @@
             "properties": {
               "weekly": {
                 "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "open": {
-                          "type": "string"
+                "properties": {
+                  "mon": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "open": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          },
+                          "close": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
                         },
-                        "close": {
-                          "type": "string"
-                        }
+                        "required": [
+                          "open",
+                          "close"
+                        ]
                       },
-                      "required": [
-                        "open",
-                        "close"
-                      ]
-                    },
-                    {
-                      "type": "string",
-                      "const": "closed"
-                    }
-                  ]
-                }
+                      {
+                        "type": "string",
+                        "const": "closed"
+                      }
+                    ]
+                  },
+                  "tue": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "open": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          },
+                          "close": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "open",
+                          "close"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": "closed"
+                      }
+                    ]
+                  },
+                  "wed": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "open": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          },
+                          "close": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "open",
+                          "close"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": "closed"
+                      }
+                    ]
+                  },
+                  "thu": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "open": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          },
+                          "close": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "open",
+                          "close"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": "closed"
+                      }
+                    ]
+                  },
+                  "fri": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "open": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          },
+                          "close": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "open",
+                          "close"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": "closed"
+                      }
+                    ]
+                  },
+                  "sat": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "open": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          },
+                          "close": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "open",
+                          "close"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": "closed"
+                      }
+                    ]
+                  },
+                  "sun": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "open": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          },
+                          "close": {
+                            "type": "string",
+                            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                          }
+                        },
+                        "required": [
+                          "open",
+                          "close"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": "closed"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "mon",
+                  "tue",
+                  "wed",
+                  "thu",
+                  "fri",
+                  "sat",
+                  "sun"
+                ]
               },
               "overrides": {
-                "default": [],
+                "description": "One entry per date: `{ date, closed: true, note? }` for a holiday, or `{ date, open, close, note? }` for one-off hours (`closed: false` is allowed with hours).",
+                "maxItems": 366,
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "propertyNames": {
-                    "type": "string"
+                  "properties": {
+                    "date": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "closed": {
+                      "type": "boolean"
+                    },
+                    "open": {
+                      "type": "string",
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                    },
+                    "close": {
+                      "type": "string",
+                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
                   },
-                  "additionalProperties": {}
+                  "required": [
+                    "date"
+                  ]
                 }
               }
             },
@@ -5483,23 +6449,29 @@
             ]
           },
           "paymentDestinations": {
+            "minItems": 1,
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
                 "id": {
-                  "type": "string"
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{1,40}$"
                 },
                 "bankName": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "accountName": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "accountNumber": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "active": {
+                  "default": true,
                   "type": "boolean"
                 }
               },
@@ -5507,18 +6479,27 @@
                 "id",
                 "bankName",
                 "accountName",
-                "accountNumber",
-                "active"
+                "accountNumber"
               ]
             }
           },
           "support": {
+            "description": "Replaces all support contacts",
             "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "type": "string"
+            "properties": {
+              "email": {
+                "type": "string",
+                "format": "email",
+                "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+              },
+              "phone": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "whatsapp": {
+                "type": "string",
+                "maxLength": 40
+              }
             }
           }
         }
@@ -5612,6 +6593,33 @@
               }
             },
             "additionalProperties": false
+          },
+          "paymentDestination": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "bankName": {
+                    "type": "string"
+                  },
+                  "accountName": {
+                    "type": "string"
+                  },
+                  "accountNumber": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "bankName",
+                  "accountName",
+                  "accountNumber"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5743,6 +6751,27 @@
         ],
         "additionalProperties": false,
         "description": "Error body (§13)"
+      },
+      "HandoverResult": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Session token; set it as the app’s session cookie"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
+        ],
+        "additionalProperties": false
       },
       "Me": {
         "type": "object",
@@ -5906,9 +6935,6 @@
         ],
         "additionalProperties": false
       },
-      "PlanIcon": {
-        "type": "string"
-      },
       "DayCountingMode": {
         "type": "string",
         "enum": [
@@ -5945,6 +6971,9 @@
           },
           "paymentInstructions": {
             "$ref": "#/components/schemas/PaymentInstructions"
+          },
+          "paymentReference": {
+            "type": "string"
           },
           "latestReceipt": {
             "anyOf": [
@@ -6006,9 +7035,14 @@
             ]
           },
           "sessionStatus": {
-            "type": [
-              "string",
-              "null"
+            "description": "Effective status of the pass started from this purchase",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionStatus"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "createdAt": {
@@ -6036,6 +7070,7 @@
           "expectedAmountKobo",
           "currency",
           "paymentInstructions",
+          "paymentReference",
           "latestReceipt",
           "submittedAt",
           "reviewedAt",
@@ -6211,6 +7246,21 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
             "description": "ISO 8601 timestamp (UTC)",
             "example": "2026-10-02T09:15:00.000Z"
+          },
+          "purgedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when receipt cleanup deleted the file, some time after the pass ended. The details stay; the download link answers NOT_FOUND."
           }
         },
         "required": [
@@ -6219,9 +7269,18 @@
           "originalFilename",
           "contentType",
           "sizeBytes",
-          "uploadedAt"
+          "uploadedAt",
+          "purgedAt"
         ],
         "additionalProperties": false
+      },
+      "SessionStatus": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "EXPIRED",
+          "TERMINATED"
+        ]
       },
       "Purchase": {
         "type": "object",
@@ -6252,6 +7311,9 @@
           },
           "paymentInstructions": {
             "$ref": "#/components/schemas/PaymentInstructions"
+          },
+          "paymentReference": {
+            "type": "string"
           },
           "latestReceipt": {
             "anyOf": [
@@ -6313,9 +7375,14 @@
             ]
           },
           "sessionStatus": {
-            "type": [
-              "string",
-              "null"
+            "description": "Effective status of the pass started from this purchase",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionStatus"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "createdAt": {
@@ -6333,6 +7400,7 @@
           "expectedAmountKobo",
           "currency",
           "paymentInstructions",
+          "paymentReference",
           "latestReceipt",
           "submittedAt",
           "reviewedAt",
@@ -6482,6 +7550,20 @@
               }
             ]
           },
+          "todayClosingAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "shortenedFromMinutes": {
             "anyOf": [
               {
@@ -6534,14 +7616,6 @@
           "progress"
         ],
         "additionalProperties": false
-      },
-      "SessionStatus": {
-        "type": "string",
-        "enum": [
-          "ACTIVE",
-          "EXPIRED",
-          "TERMINATED"
-        ]
       },
       "SessionProgress": {
         "type": "object",
@@ -6679,6 +7753,27 @@
           "checkedInAt",
           "accessEndsAt",
           "closingAt"
+        ],
+        "additionalProperties": false
+      },
+      "RealtimeToken": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "HS256 JWT for supabase-js `accessToken`"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
         ],
         "additionalProperties": false
       },
@@ -7016,6 +8111,9 @@
           "paymentInstructions": {
             "$ref": "#/components/schemas/PaymentInstructions"
           },
+          "paymentReference": {
+            "type": "string"
+          },
           "latestReceipt": {
             "anyOf": [
               {
@@ -7076,9 +8174,14 @@
             ]
           },
           "sessionStatus": {
-            "type": [
-              "string",
-              "null"
+            "description": "Effective status of the pass started from this purchase",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionStatus"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "createdAt": {
@@ -7091,16 +8194,17 @@
           "customer": {
             "$ref": "#/components/schemas/UserRef"
           },
-          "paymentReference": {
-            "type": "string"
-          },
           "hasDuplicateReceipt": {
             "type": "boolean"
           },
-          "receiptImageUrl": {
-            "type": [
-              "string",
-              "null"
+          "deskSale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeskSale"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -7111,6 +8215,7 @@
           "expectedAmountKobo",
           "currency",
           "paymentInstructions",
+          "paymentReference",
           "latestReceipt",
           "submittedAt",
           "reviewedAt",
@@ -7118,7 +8223,6 @@
           "usageSessionId",
           "createdAt",
           "customer",
-          "paymentReference",
           "hasDuplicateReceipt"
         ],
         "additionalProperties": false
@@ -7164,6 +8268,21 @@
             "description": "ISO 8601 timestamp (UTC)",
             "example": "2026-10-02T09:15:00.000Z"
           },
+          "purgedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when receipt cleanup deleted the file, some time after the pass ended. The details stay; the download link answers NOT_FOUND."
+          },
           "checksum": {
             "type": "string"
           },
@@ -7194,6 +8313,16 @@
               "additionalProperties": false
             },
             "description": "Other purchases with an identical file. Evidence only; the bank check decides (§5.8)."
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -7203,10 +8332,61 @@
           "contentType",
           "sizeBytes",
           "uploadedAt",
+          "purgedAt",
           "checksum",
           "duplicateOf"
         ],
         "additionalProperties": false
+      },
+      "ReceiptReview": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "VERIFIED",
+              "REJECTED"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "reason",
+          "reviewedBy",
+          "reviewedAt"
+        ],
+        "additionalProperties": false,
+        "description": "How staff reviewed this receipt version. Kept after the customer sends a new receipt, so earlier rejections stay visible."
       },
       "UserRef": {
         "type": "object",
@@ -7242,6 +8422,65 @@
         ],
         "additionalProperties": false
       },
+      "DeskSale": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Opaque identifier",
+            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "TRANSFER",
+              "POS"
+            ]
+          },
+          "amountReceivedKobo": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Amount in kobo (NGN × 100)",
+            "example": 500000
+          },
+          "changeGivenKobo": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "transactionReference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "soldBy": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "soldAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "paymentMethod",
+          "amountReceivedKobo",
+          "changeGivenKobo",
+          "transactionReference",
+          "soldBy",
+          "soldAt"
+        ],
+        "additionalProperties": false,
+        "description": "Set when staff sold this pass at the desk"
+      },
       "AdminPurchaseDetail": {
         "type": "object",
         "properties": {
@@ -7271,6 +8510,9 @@
           },
           "paymentInstructions": {
             "$ref": "#/components/schemas/PaymentInstructions"
+          },
+          "paymentReference": {
+            "type": "string"
           },
           "latestReceipt": {
             "anyOf": [
@@ -7332,9 +8574,14 @@
             ]
           },
           "sessionStatus": {
-            "type": [
-              "string",
-              "null"
+            "description": "Effective status of the pass started from this purchase",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionStatus"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "createdAt": {
@@ -7347,16 +8594,17 @@
           "customer": {
             "$ref": "#/components/schemas/UserRef"
           },
-          "paymentReference": {
-            "type": "string"
-          },
           "hasDuplicateReceipt": {
             "type": "boolean"
           },
-          "receiptImageUrl": {
-            "type": [
-              "string",
-              "null"
+          "deskSale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeskSale"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "receipts": {
@@ -7376,6 +8624,7 @@
           "expectedAmountKobo",
           "currency",
           "paymentInstructions",
+          "paymentReference",
           "latestReceipt",
           "submittedAt",
           "reviewedAt",
@@ -7383,7 +8632,6 @@
           "usageSessionId",
           "createdAt",
           "customer",
-          "paymentReference",
           "hasDuplicateReceipt",
           "receipts",
           "review"
@@ -7784,6 +9032,20 @@
               }
             ]
           },
+          "todayClosingAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "shortenedFromMinutes": {
             "anyOf": [
               {
@@ -7905,7 +9167,7 @@
           },
           "shortened": {
             "type": "boolean",
-            "description": "Admin must send acknowledgedShortenedMinutes = grantedMinutes"
+            "description": "Admin must send acknowledgedShortenedMinutes: the grantedMinutes shown to the customer. Up to 5 minutes more than the time left at activation is accepted."
           },
           "daysTotal": {
             "anyOf": [
@@ -8033,6 +9295,20 @@
             "description": "Null for attendance-day plans until the final day starts"
           },
           "currentAccessEndsAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "todayClosingAt": {
             "anyOf": [
               {
                 "type": "string",
@@ -8262,6 +9538,227 @@
           "plan",
           "sessionStatus",
           "checkedInBy"
+        ],
+        "additionalProperties": false
+      },
+      "DeskSaleResult": {
+        "type": "object",
+        "properties": {
+          "sale": {
+            "$ref": "#/components/schemas/DeskSale"
+          },
+          "purchase": {
+            "$ref": "#/components/schemas/AdminPurchaseDetail"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminSession"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when checkIn was true"
+          },
+          "checkIn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sale",
+          "purchase",
+          "session",
+          "checkIn"
+        ],
+        "additionalProperties": false
+      },
+      "ReceiptCleanupPreview": {
+        "type": "object",
+        "properties": {
+          "olderThanDays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          },
+          "receipts": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Receipt files that a run would delete"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "orders": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "oldestEndedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purgedSoFar": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Receipt files deleted by earlier runs"
+          },
+          "purgedBytesSoFar": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "olderThanDays",
+          "cutoff",
+          "receipts",
+          "bytes",
+          "orders",
+          "oldestEndedAt",
+          "purgedSoFar",
+          "purgedBytesSoFar"
+        ],
+        "additionalProperties": false
+      },
+      "ReceiptCleanupResult": {
+        "type": "object",
+        "properties": {
+          "olderThanDays": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "cutoff": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          },
+          "deleted": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Files storage refused to delete; a later run retries them"
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Eligible files still left (failures, or the run hit its time limit). Run again."
+          }
+        },
+        "required": [
+          "olderThanDays",
+          "cutoff",
+          "deleted",
+          "bytes",
+          "failed",
+          "remaining"
+        ],
+        "additionalProperties": false
+      },
+      "StorageUsage": {
+        "type": "object",
+        "properties": {
+          "driver": {
+            "type": "string",
+            "enum": [
+              "s3",
+              "supabase"
+            ]
+          },
+          "receiptsBytes": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Receipt files still stored (not purged)"
+          },
+          "receiptsCount": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "totalBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All files in the Supabase project, every bucket (storage.objects). Null with S3 or when it cannot be read."
+          },
+          "limitBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "STORAGE_LIMIT_BYTES; defaults to 1 GiB (Supabase Free) with the supabase driver"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "driver",
+          "receiptsBytes",
+          "receiptsCount",
+          "totalBytes",
+          "limitBytes",
+          "updatedAt"
         ],
         "additionalProperties": false
       },

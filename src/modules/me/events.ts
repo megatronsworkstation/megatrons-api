@@ -108,20 +108,24 @@ export async function streamCustomerEvents(
   let lastWrite = Date.now();
   let lastAuthCheck = Date.now();
 
-  // 2. Initial catch-up for any missed events since Last-Event-ID
-  const catchupRows = await fetchCustomerEventsAfter(userId, cursor);
-  for (const row of catchupRows) {
-    cursor = { txId: row.txId, id: row.id };
-    const data = JSON.stringify({
-      type: row.type,
-      at: row.createdAt.toISOString(),
-      ...row.payload,
-    });
-    res.write(`id: ${encodeId(cursor)}\nevent: ${row.type}\ndata: ${data}\n\n`);
-    lastWrite = Date.now();
-  }
+  // 2. Committed events since Last-Event-ID, then on every poll. The bus only reaches this
+  // instance; the table covers events written by other instances.
+  const deliverCommitted = async () => {
+    const rows = await fetchCustomerEventsAfter(userId, cursor);
+    for (const row of rows) {
+      cursor = { txId: row.txId, id: row.id };
+      const data = JSON.stringify({
+        type: row.type,
+        at: row.createdAt.toISOString(),
+        ...row.payload,
+      });
+      res.write(`id: ${encodeId(cursor)}\nevent: ${row.type}\ndata: ${data}\n\n`);
+      lastWrite = Date.now();
+    }
+  };
+  await deliverCommitted();
 
-  // 3. Keep-alive, auth verification, and fallback catchup loop
+  // 3. Keep-alive, auth verification, and catch-up loop
   while (!closed && Date.now() < deadline) {
     if (Date.now() - lastAuthCheck >= customerSseTiming.authRecheckMs) {
       lastAuthCheck = Date.now();
@@ -130,6 +134,8 @@ export async function streamCustomerEvents(
         break;
       }
     }
+
+    await deliverCommitted();
 
     if (Date.now() - lastWrite >= customerSseTiming.keepAliveMs) {
       res.write(': ping\n\n');

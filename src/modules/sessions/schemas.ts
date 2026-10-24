@@ -75,7 +75,7 @@ export const ActiveSessionResponse = z
     serverNow: Timestamp,
     session: UsageSession.nullable(),
     todayCheckIn: CheckIn.nullable(),
-    unusedVoucherCount: z.int().meta({ description: "For the unused purchase note" }),
+    unusedVoucherCount: z.int().meta({ description: 'For the unused purchase note' }),
   })
   .meta({ id: 'ActiveSessionResponse' });
 
@@ -156,9 +156,10 @@ export const ProposedAccess = z
     }),
     requestedMinutes: z.int().nullable(),
     grantedMinutes: z.int().nullable(),
-    shortened: z
-      .boolean()
-      .meta({ description: 'Admin must send acknowledgedShortenedMinutes = grantedMinutes' }),
+    shortened: z.boolean().meta({
+      description:
+        'Admin must send acknowledgedShortenedMinutes: the grantedMinutes shown to the customer. Up to 5 minutes more than the time left at activation is accepted.',
+    }),
     daysTotal: z.int().nullable(),
   })
   .meta({ id: 'ProposedAccess' });
@@ -197,21 +198,15 @@ export const CheckInDetails = z
 export const ConfirmAndCheckInBody = z.object({
   purchaseId: Id,
   reviewedReceiptId: Id.meta({ description: 'Must still be the latest receipt' }),
-  verifiedPaymentReference: z
-    .string()
-    .trim()
-    .min(4)
-    .max(100)
-    .meta({
-      description: 'Bank transaction id of the incoming transfer (not the customer narration)',
-    }),
+  verifiedPaymentReference: z.string().trim().min(4).max(100).meta({
+    description: 'Bank transaction id of the incoming transfer (not the customer narration)',
+  }),
   paymentDestinationId: z.string().meta({ description: 'Config id of the receiving account' }),
   receivedAmountKobo: z.int().positive(),
-  acknowledgedShortenedMinutes: z
-    .int()
-    .nonnegative()
-    .optional()
-    .meta({ description: 'Required when the hourly access would be shortened by closing (§4.2)' }),
+  acknowledgedShortenedMinutes: z.int().nonnegative().optional().meta({
+    description:
+      'Required when the hourly access would be shortened by closing (§4.2): the grantedMinutes shown to the customer. Accepted if it is the minutes left at activation or up to 5 more.',
+  }),
 });
 
 export const ConfirmAndCheckInResult = z

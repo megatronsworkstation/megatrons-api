@@ -10,6 +10,7 @@ import {
   PlanSnapshotSchema,
   PurchaseStatus,
   Reason,
+  SessionStatus,
   Timestamp,
   UserRef,
   VoucherStatus,
@@ -25,17 +26,33 @@ export const ReceiptMeta = z
     contentType: ReceiptContentType,
     sizeBytes: z.int(),
     uploadedAt: Timestamp,
+    purgedAt: Timestamp.nullable().meta({
+      description:
+        'Set when receipt cleanup deleted the file, some time after the pass ended. The details stay; the download link answers NOT_FOUND.',
+    }),
   })
   .meta({ id: 'ReceiptMeta' });
 
+export const ReceiptReview = z
+  .object({
+    outcome: z.enum(['VERIFIED', 'REJECTED']),
+    reason: z.string().nullable(),
+    reviewedBy: UserRef.nullable(),
+    reviewedAt: Timestamp.nullable(),
+  })
+  .meta({
+    id: 'ReceiptReview',
+    description:
+      'How staff reviewed this receipt version. Kept after the customer sends a new receipt, so earlier rejections stay visible.',
+  });
+
 export const AdminReceiptMeta = ReceiptMeta.extend({
   checksum: z.string(),
-  duplicateOf: z
-    .array(z.object({ purchaseId: Id, receiptId: Id }))
-    .meta({
-      description:
-        'Other purchases with an identical file. Evidence only; the bank check decides (§5.8).',
-    }),
+  duplicateOf: z.array(z.object({ purchaseId: Id, receiptId: Id })).meta({
+    description:
+      'Other purchases with an identical file. Evidence only; the bank check decides (§5.8).',
+  }),
+  review: ReceiptReview.nullable().optional(),
 }).meta({ id: 'AdminReceiptMeta' });
 
 export const VoucherSummary = z
@@ -57,6 +74,7 @@ export const Purchase = z
     expectedAmountKobo: Kobo,
     currency: Currency,
     paymentInstructions: PaymentInstructions,
+    paymentReference: z.string(),
     latestReceipt: ReceiptMeta.nullable(),
     submittedAt: Timestamp.nullable(),
     reviewedAt: Timestamp.nullable(),
@@ -65,7 +83,9 @@ export const Purchase = z
       .nullable()
       .meta({ description: 'Customer-facing reason when REJECTED or CANCELLED' }),
     usageSessionId: Id.nullable(),
-    sessionStatus: z.string().nullable().optional(),
+    sessionStatus: SessionStatus.nullable()
+      .optional()
+      .meta({ description: 'Effective status of the pass started from this purchase' }),
     createdAt: Timestamp,
   })
   .meta({ id: 'Purchase' });
@@ -82,11 +102,32 @@ export const CheckoutBody = z.object({
     .array(
       z.object({
         planId: Id,
-        quantity: z.number().int().positive().default(1),
+        quantity: z.number().int().positive().max(100).default(1),
       }),
     )
-    .min(1),
+    .min(1)
+    .max(100),
 });
+
+const ReceiptFile = z.string().meta({
+  format: 'binary',
+  description: 'JPEG, PNG or PDF, at most 4 MiB. The declared type must match the file content.',
+});
+
+export const CheckoutForm = z
+  .object({
+    receipt: ReceiptFile,
+    items: z.string().meta({
+      description: 'JSON array of `{ planId, quantity }`, 1 to 100 passes in total',
+      example: '[{"planId":"0192…","quantity":2}]',
+    }),
+    paymentReference: z.string().max(100).optional().meta({
+      description: 'Reference the customer used on the transfer. Generated when omitted.',
+    }),
+  })
+  .meta({ id: 'CheckoutForm' });
+
+export const ReceiptForm = z.object({ receipt: ReceiptFile }).meta({ id: 'ReceiptForm' });
 
 export const CheckoutResult = z.object({
   paymentReference: z.string(),
@@ -113,9 +154,6 @@ export const UploadUrl = z
   })
   .meta({ id: 'UploadUrl' });
 
-
-
-
 export const ListMyPurchasesQuery = PageQuery.extend({
   status: PurchaseStatus.optional(),
   createdFrom: BusinessDate.optional(),
@@ -124,21 +162,31 @@ export const ListMyPurchasesQuery = PageQuery.extend({
 
 export const ReceiptParams = z.object({ id: Id, receiptId: Id });
 
-export const SignedUrl = z
-  .object({ url: z.url(), expiresAt: Timestamp })
-  .meta({
-    id: 'SignedUrl',
-    description: 'Short-lived download link (Content-Disposition: attachment)',
-  });
+export const SignedUrl = z.object({ url: z.url(), expiresAt: Timestamp }).meta({
+  id: 'SignedUrl',
+  description: 'Short-lived download link (Content-Disposition: attachment)',
+});
 
 // ---- Admin ----
+
+export const DeskSale = z
+  .object({
+    id: Id,
+    paymentMethod: z.enum(['CASH', 'TRANSFER', 'POS']),
+    amountReceivedKobo: Kobo,
+    changeGivenKobo: z.int().nonnegative(),
+    transactionReference: z.string().nullable(),
+    soldBy: UserRef,
+    soldAt: Timestamp,
+  })
+  .meta({ id: 'DeskSale', description: 'Set when staff sold this pass at the desk' });
 
 export const AdminPurchase = Purchase.extend({
   customer: UserRef,
   paymentReference: z.string(),
   latestReceipt: AdminReceiptMeta.nullable(),
   hasDuplicateReceipt: z.boolean(),
-  receiptImageUrl: z.string().nullable().optional(),
+  deskSale: DeskSale.nullable().optional(),
 }).meta({ id: 'AdminPurchase' });
 
 export const PurchaseReview = z
@@ -186,7 +234,7 @@ export const VerifyPurchaseBody = z.object({
   reviewedReceiptId: Id.optional().meta({
     description: 'Receipt version the admin looked at; must still be the latest',
   }),
-  verifiedPaymentReference: z.string().optional(),
+  verifiedPaymentReference: z.string().trim().min(4).max(100).optional(),
 });
 
 export const SubmitReceiptBody = z.object({ uploadId: Id });

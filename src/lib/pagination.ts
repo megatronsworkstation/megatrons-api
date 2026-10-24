@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, lt, or, type AnyColumn, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { AppError } from './errors.js';
 
 /**
@@ -32,13 +32,17 @@ export function decodeCursor(cursor: string): CursorPayload {
  * cursor's JSON value back into the column's type (e.g. Date for timestamps).
  */
 export function keyset<T>(opts: {
-  sortColumn: AnyColumn;
+  sortColumn: AnyColumn | SQL | SQL.Aliased;
   idColumn: AnyColumn;
   dir: SortDir;
   cursor?: string;
   parse?: (v: string | number | null) => T;
 }): { where?: SQL; orderBy: SQL[] } {
-  const { sortColumn, idColumn, dir } = opts;
+  const { idColumn, dir } = opts;
+  const sortColumn =
+    'dataType' in opts.sortColumn && opts.sortColumn.dataType === 'date'
+      ? sql`date_trunc('milliseconds', ${opts.sortColumn})`
+      : opts.sortColumn;
   const orderBy =
     dir === 'asc' ? [asc(sortColumn), asc(idColumn)] : [desc(sortColumn), desc(idColumn)];
   if (!opts.cursor) return { orderBy };
@@ -46,7 +50,10 @@ export function keyset<T>(opts: {
   const value = opts.parse ? opts.parse(c.v) : c.v;
   const cmp = dir === 'asc' ? gt : lt;
   return {
-    where: or(cmp(sortColumn, value), and(eq(sortColumn, value), cmp(idColumn, c.id))),
+    where: or(
+      cmp(sql`${sortColumn}`, value),
+      and(eq(sql`${sortColumn}`, value), cmp(idColumn, c.id)),
+    ),
     orderBy,
   };
 }

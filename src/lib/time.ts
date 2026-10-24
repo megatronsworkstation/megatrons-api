@@ -71,7 +71,8 @@ export interface DayHours {
 export function hoursFor(date: string, schedule: AppConfig['schedule']): DayHours | null {
   const override = schedule.overrides.find((o) => o.date === date);
   if (override) {
-    if ('closed' in override) return null;
+    // Only `closed: true` closes the day; `closed: false` with hours is an open day.
+    if (('closed' in override && override.closed) || !('open' in override)) return null;
     return {
       date,
       opensAt: watInstant(date, override.open),

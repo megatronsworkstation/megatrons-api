@@ -1,3 +1,11 @@
+import {
+  changeRole,
+  createCustomer,
+  getAdminUser,
+  updateCustomer,
+  changeStatus,
+  listUsers,
+} from './user-service.js';
 import { z } from 'zod';
 import type { ApiRouter } from '../../http/route.js';
 import {
@@ -7,6 +15,7 @@ import {
   IdParams,
   page,
   PageQuery,
+  Reason,
   ReasonBody,
   Timestamp,
   UserRole,
@@ -57,6 +66,11 @@ export const UpdateUserBody = z
   .refine((b) => Object.keys(b).length > 0, 'Provide at least one field')
   .meta({ description: 'An email change starts verified address-change handling (§9.1)' });
 
+export const ChangeRoleBody = z.object({
+  role: UserRole.meta({ description: 'ADMIN makes the account staff; USER removes staff access' }),
+  reason: Reason,
+});
+
 export function registerAdminUserRoutes(api: ApiRouter) {
   const tags = ['Admin · Customers'];
 
@@ -71,60 +85,7 @@ export function registerAdminUserRoutes(api: ApiRouter) {
     auth: 'admin',
     query: ListUsersQuery,
     response: { status: 200, description: 'Users', schema: page(AdminUser) },
-    handler: async (ctx) => {
-      const { getDb } = await import('../../db/client.js');
-      const db = getDb();
-      const { users } = await import('../../db/schema/users.js');
-      const { usageSessions } = await import('../../db/schema/sessions.js');
-      const { eq, or, ilike, desc } = await import('drizzle-orm');
-
-      const search = ctx.query?.search;
-      let whereClause: any = undefined;
-      if (search) {
-        whereClause = or(
-          ilike(users.name, `%${search}%`),
-          ilike(users.email, `%${search}%`),
-          ilike(users.phone, `%${search}%`)
-        );
-      }
-
-      const limit = ctx.query?.limit || 50;
-      const rows = await db
-        .select()
-        .from(users)
-        .where(whereClause)
-        .orderBy(desc(users.createdAt))
-        .limit(limit + 1);
-
-      const activeSessions = await db
-        .select({ userId: usageSessions.userId })
-        .from(usageSessions)
-        .where(eq(usageSessions.status, 'ACTIVE'));
-      const activeUserIds = new Set(activeSessions.map((s) => s.userId));
-
-      const items = rows.map((u) => ({
-        id: u.id,
-        name: u.name,
-        email: u.email,
-        emailVerifiedAt: u.emailVerifiedAt?.toISOString() ?? null,
-        phone: u.phone,
-        role: u.type,
-        status: u.status,
-        suspendedAt: u.suspendedAt?.toISOString() ?? null,
-        suspensionReason: u.suspensionReason ?? null,
-        deactivatedAt: u.deactivatedAt?.toISOString() ?? null,
-        lastPurchaseAt: u.lastPurchaseAt?.toISOString() ?? null,
-        lastVerifiedPurchaseAt: u.lastVerifiedPurchaseAt?.toISOString() ?? null,
-        hasActiveSession: activeUserIds.has(u.id),
-        pendingEmailChange: null,
-        createdAt: u.createdAt.toISOString(),
-      }));
-
-      return {
-        items,
-        nextCursor: null,
-      } as any;
-    },
+    handler: async ({ query }) => listUsers(query),
   });
 
   api.route({
@@ -137,6 +98,7 @@ export function registerAdminUserRoutes(api: ApiRouter) {
     params: IdParams,
     response: { status: 200, description: 'User', schema: AdminUser },
     errors: ['NOT_FOUND'],
+    handler: async ({ params }) => getAdminUser(params.id),
   });
 
   api.route({
@@ -145,12 +107,13 @@ export function registerAdminUserRoutes(api: ApiRouter) {
     operationId: 'addUser',
     summary: 'Create a customer account',
     description:
-      'Always creates a USER. Admin roles are provisioned via the restricted seed process (§2.2). The customer claims the account by verifying the email.',
+      'Always creates a USER; make an existing account staff with changeUserRole. The customer claims the account by verifying the email.',
     tags,
     auth: 'admin',
     body: AddUserBody,
     response: { status: 201, description: 'Created', schema: AdminUser },
     errors: ['INVALID_STATE', 'EMAIL_UNDELIVERABLE'],
+    handler: createCustomer,
   });
 
   api.route({
@@ -164,6 +127,7 @@ export function registerAdminUserRoutes(api: ApiRouter) {
     body: UpdateUserBody,
     response: { status: 200, description: 'Updated', schema: AdminUser },
     errors: ['NOT_FOUND', 'INVALID_STATE', 'EMAIL_UNDELIVERABLE'],
+    handler: updateCustomer,
   });
 
   api.route({
@@ -179,6 +143,7 @@ export function registerAdminUserRoutes(api: ApiRouter) {
     body: ReasonBody,
     response: { status: 200, description: 'Suspended', schema: AdminUser },
     errors: ['NOT_FOUND', 'INVALID_STATE', 'FORBIDDEN'],
+    handler: async (ctx) => changeStatus(ctx, 'suspend'),
   });
 
   api.route({
@@ -192,6 +157,25 @@ export function registerAdminUserRoutes(api: ApiRouter) {
     body: ReasonBody,
     response: { status: 200, description: 'Reactivated', schema: AdminUser },
     errors: ['NOT_FOUND', 'INVALID_STATE'],
+    handler: async (ctx) => changeStatus(ctx, 'reactivate'),
+  });
+
+  api.route({
+    method: 'post',
+    path: '/users/:id/role',
+    operationId: 'changeUserRole',
+    summary: 'Make an existing account staff, or remove staff access',
+    description: [
+      'The change applies on the next request: staff routes check the role every time. The reason is kept in the audit log.',
+      'You cannot change your own role, and the BOOTSTRAP_ADMIN_EMAIL account always stays staff.',
+    ].join('\n\n'),
+    tags,
+    auth: 'admin',
+    params: IdParams,
+    body: ChangeRoleBody,
+    response: { status: 200, description: 'Role updated', schema: AdminUser },
+    errors: ['NOT_FOUND', 'INVALID_STATE', 'FORBIDDEN'],
+    handler: changeRole,
   });
 
   api.route({
@@ -206,5 +190,6 @@ export function registerAdminUserRoutes(api: ApiRouter) {
     body: ReasonBody,
     response: { status: 200, description: 'Deactivated', schema: AdminUser },
     errors: ['NOT_FOUND', 'INVALID_STATE', 'FORBIDDEN'],
+    handler: async (ctx) => changeStatus(ctx, 'deactivate'),
   });
 }

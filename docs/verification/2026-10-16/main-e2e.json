@@ -1,0 +1,326 @@
+{
+  "date": "2026-10-16",
+  "baseCommit": "72437d940388d3382dac768507bfa629d3efd64f",
+  "branch": "passing-tests",
+  "runtime": "v26.8.2",
+  "checksPassed": 34,
+  "checks": [
+    {
+      "label": "Database health",
+      "method": "GET",
+      "path": "/v1/health",
+      "status": 200
+    },
+    {
+      "label": "Business hours",
+      "method": "GET",
+      "path": "/v1/info",
+      "status": 200
+    },
+    {
+      "label": "Missing session rejected",
+      "method": "GET",
+      "path": "/v1/me",
+      "status": 401,
+      "code": "UNAUTHENTICATED"
+    },
+    {
+      "label": "Customer profile",
+      "method": "GET",
+      "path": "/v1/me",
+      "status": 200
+    },
+    {
+      "label": "Role guard",
+      "method": "GET",
+      "path": "/v1/admin/config",
+      "status": 403,
+      "code": "FORBIDDEN"
+    },
+    {
+      "label": "Admin config",
+      "method": "GET",
+      "path": "/v1/admin/config",
+      "status": 200
+    },
+    {
+      "label": "Create plan",
+      "method": "POST",
+      "path": "/v1/admin/plans",
+      "status": 201
+    },
+    {
+      "label": "Public catalog",
+      "method": "GET",
+      "path": "/v1/plans",
+      "status": 200
+    },
+    {
+      "label": "Start purchase",
+      "method": "POST",
+      "path": "/v1/purchases",
+      "status": 201
+    },
+    {
+      "label": "Replay purchase",
+      "method": "POST",
+      "path": "/v1/purchases",
+      "status": 201
+    },
+    {
+      "label": "Submit receipt metadata",
+      "method": "POST",
+      "path": "/v1/purchases/01a14337-ca50-7690-b732-d2d3454d9b5e/receipts",
+      "status": 201
+    },
+    {
+      "label": "Customer purchases",
+      "method": "GET",
+      "path": "/v1/me/purchases",
+      "status": 200
+    },
+    {
+      "label": "Multi-item checkout",
+      "method": "POST",
+      "path": "/v1/purchases/checkout",
+      "status": 201
+    },
+    {
+      "label": "Replay checkout",
+      "method": "POST",
+      "path": "/v1/purchases/checkout",
+      "status": 201
+    },
+    {
+      "label": "Reject stale review",
+      "method": "POST",
+      "path": "/v1/admin/purchases/01a14337-ca78-7394-a5ff-eef0cf829868/verify",
+      "status": 409,
+      "code": "RECEIPT_CHANGED"
+    },
+    {
+      "label": "Verify payment order",
+      "method": "POST",
+      "path": "/v1/admin/purchases/01a14337-ca78-7394-a5ff-eef0cf829868/verify",
+      "status": 200
+    },
+    {
+      "label": "Replay payment review",
+      "method": "POST",
+      "path": "/v1/admin/purchases/01a14337-ca78-7394-a5ff-eef0cf829868/verify",
+      "status": 200
+    },
+    {
+      "label": "Admin purchase orders",
+      "method": "GET",
+      "path": "/v1/admin/purchases",
+      "status": 200
+    },
+    {
+      "label": "Pending check-ins",
+      "method": "GET",
+      "path": "/v1/admin/sessions/pending",
+      "status": 200
+    },
+    {
+      "label": "Closed day rejected",
+      "method": "POST",
+      "path": "/v1/admin/sessions/check-in",
+      "status": 409,
+      "code": "OUTSIDE_OPENING_HOURS"
+    },
+    {
+      "label": "Check in customer",
+      "method": "POST",
+      "path": "/v1/admin/sessions/check-in",
+      "status": 200
+    },
+    {
+      "label": "Repeated check-in",
+      "method": "POST",
+      "path": "/v1/admin/sessions/check-in",
+      "status": 200
+    },
+    {
+      "label": "Customer active access",
+      "method": "GET",
+      "path": "/v1/me/sessions/active",
+      "status": 200
+    },
+    {
+      "label": "Customer history",
+      "method": "GET",
+      "path": "/v1/me/sessions",
+      "status": 200
+    },
+    {
+      "label": "Admin active sessions",
+      "method": "GET",
+      "path": "/v1/admin/sessions/active",
+      "status": 200
+    },
+    {
+      "label": "Second active plan rejected",
+      "method": "POST",
+      "path": "/v1/admin/sessions/check-in",
+      "status": 409,
+      "code": "USER_HAS_ACTIVE_SESSION"
+    },
+    {
+      "label": "Terminate access",
+      "method": "POST",
+      "path": "/v1/admin/sessions/01a14337-caab-73ec-aa89-9ca5f497cdf7/terminate",
+      "status": 200
+    },
+    {
+      "label": "Customer sees ended access",
+      "method": "GET",
+      "path": "/v1/me/sessions/active",
+      "status": 200
+    },
+    {
+      "label": "Reject remaining pending order",
+      "method": "POST",
+      "path": "/v1/admin/purchases/01a14337-ca50-7690-b732-d2d3454d9b5e/reject",
+      "status": 200
+    },
+    {
+      "label": "Unbuilt purchase details remain 501",
+      "method": "GET",
+      "path": "/v1/me/purchases/01a14337-ca50-7690-b732-d2d3454d9b5e",
+      "status": 501,
+      "code": "NOT_IMPLEMENTED"
+    },
+    {
+      "label": "Unbuilt receipt download remains 501",
+      "method": "GET",
+      "path": "/v1/me/purchases/01a14337-ca50-7690-b732-d2d3454d9b5e/receipts/01a14337-ca65-7211-8d36-44b6af99c18d/url",
+      "status": 501,
+      "code": "NOT_IMPLEMENTED"
+    },
+    {
+      "label": "Admin SSE connects",
+      "method": "GET",
+      "path": "/v1/admin/events",
+      "status": 200
+    },
+    {
+      "label": "Logout",
+      "method": "POST",
+      "path": "/v1/auth/logout",
+      "status": 204
+    },
+    {
+      "label": "Revoked session rejected",
+      "method": "GET",
+      "path": "/v1/me",
+      "status": 401,
+      "code": "UNAUTHENTICATED"
+    }
+  ],
+  "databaseCounts": {
+    "purchases": 3,
+    "check_ins": 1,
+    "events": 7
+  },
+  "unfinishedOperations": [
+    {
+      "method": "GET",
+      "path": "/v1/internal/cron/run",
+      "operationId": "runCron"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/purchases/{id}",
+      "operationId": "getMyPurchaseSession"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/purchases/{id}/receipts/{receiptId}/url",
+      "operationId": "getMyReceiptUrl"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/users",
+      "operationId": "addUser"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/users/{id}",
+      "operationId": "getUser"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/admin/users/{id}",
+      "operationId": "updateUser"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/users/{id}/suspend",
+      "operationId": "suspendUser"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/users/{id}/reactivate",
+      "operationId": "reactivateUser"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/users/{id}/deactivate",
+      "operationId": "deleteUser"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/plans/{id}",
+      "operationId": "adminGetPlan"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/purchases/{id}",
+      "operationId": "getPurchaseSession"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/purchases/{id}/receipts/{receiptId}/url",
+      "operationId": "getReceiptUrl"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/check-in/{purchaseId}",
+      "operationId": "getCheckInDetails"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/check-in/confirm",
+      "operationId": "confirmAndCheckIn"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/sessions/{id}/check-in",
+      "operationId": "checkInExistingSession"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/sessions",
+      "operationId": "listPastSessions"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/sessions/{id}",
+      "operationId": "getSession"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/admin/check-ins/today",
+      "operationId": "listTodayCheckIns"
+    }
+  ],
+  "limitations": [
+    "Google responses are mocked in Vitest; live Google login was not exercised.",
+    "Receipt bytes are not persisted by main; metadata/checksum validation does not prove storage or download.",
+    "Email delivery and deployed Vercel/browser cookie behavior were not exercised."
+  ],
+  "schedule": "Closed-day check followed by isolated open-day override in the child process.",
+  "authentication": "Seeded customer/admin sessions; real Google login not attempted.",
+  "database": "Fresh disposable database migrated from this branch; dropped in finally."
+}

@@ -3,6 +3,8 @@ import { createDocument } from 'zod-openapi';
 import { ApiRouter } from './route.js';
 import { registerAdminConfigRoutes } from '../modules/admin/config.js';
 import { registerAdminEventRoutes } from '../modules/admin/events.js';
+import { registerReceiptCleanupRoutes } from '../modules/admin/receipt-cleanup.js';
+import { registerStorageUsageRoutes } from '../modules/admin/storage-usage.js';
 import { registerAdminUserRoutes } from '../modules/admin/users.js';
 import { registerAuthRoutes } from '../modules/auth/routes.js';
 import { registerAdminCatalogRoutes, registerCatalogRoutes } from '../modules/catalog/routes.js';
@@ -12,6 +14,8 @@ import {
   registerPurchaseRoutes,
 } from '../modules/purchases/routes.js';
 import { registerAdminSessionRoutes, registerSessionRoutes } from '../modules/sessions/routes.js';
+import { registerRealtimeRoutes } from '../modules/realtime/routes.js';
+import { registerAdminSalesRoutes } from '../modules/sales/routes.js';
 import { registerSystemRoutes } from '../modules/system/routes.js';
 
 export const API_PREFIX = '/v1';
@@ -28,12 +32,16 @@ export function buildApi() {
   registerCatalogRoutes(api);
   registerPurchaseRoutes(api);
   registerSessionRoutes(api);
+  registerRealtimeRoutes(api);
 
   const adminApi = new ApiRouter(admin, `${API_PREFIX}/admin`);
   registerAdminUserRoutes(adminApi);
   registerAdminCatalogRoutes(adminApi);
   registerAdminPurchaseRoutes(adminApi);
   registerAdminSessionRoutes(adminApi);
+  registerAdminSalesRoutes(adminApi);
+  registerReceiptCleanupRoutes(adminApi);
+  registerStorageUsageRoutes(adminApi);
   registerAdminConfigRoutes(adminApi);
   registerAdminEventRoutes(adminApi);
 
@@ -62,12 +70,15 @@ export function buildApi() {
       { name: 'Plans' },
       { name: 'Purchases' },
       { name: 'Sessions' },
+      { name: 'Realtime' },
       { name: 'Admin · Customers' },
       { name: 'Admin · Plans & perks' },
       { name: 'Admin · Purchases' },
       { name: 'Admin · Check-in' },
       { name: 'Admin · Vouchers' },
       { name: 'Admin · Sessions' },
+      { name: 'Admin · Sales' },
+      { name: 'Admin · Storage' },
       { name: 'Admin · Config' },
       { name: 'Admin · Live updates' },
     ],
@@ -85,5 +96,5 @@ export function buildApi() {
     paths: { ...api.paths, ...adminApi.paths },
   });
 
-  return { router: v1, document };
+  return { router: v1, document, operations: [...api.operations, ...adminApi.operations] };
 }
