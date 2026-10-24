@@ -105,71 +105,100 @@ describe('plan icons', () => {
   });
 });
 
+type Fixture = readonly [
+  tier: 'BASIC' | 'VIP' | 'CONFERENCE' | 'ADDON',
+  unit: 'HOURS' | 'DAYS',
+  value: number,
+  icon: string,
+  status: 'ACTIVE' | 'ARCHIVED',
+];
+
+/** Runs 0012 twice over only these plans (inserted in this order) and rolls everything back. */
+async function backfill(fixtures: readonly Fixture[]) {
+  const migration = readFileSync(
+    new URL('../drizzle/0012_plan-icons.sql', import.meta.url),
+    'utf8',
+  );
+  const rollback = new Error('rollback');
+  let result: { first: string[]; second: string[] } | undefined;
+  await expect(
+    db.transaction(async (tx) => {
+      // Only the fixtures count as active here.
+      await tx.update(plans).set({ status: 'ARCHIVED', archivedAt: new Date() });
+      const base = Date.now();
+      const ids: string[] = [];
+      for (const [i, [tier, unit, value, icon, status]] of fixtures.entries()) {
+        const title = `Backfill ${uuidv7()}`;
+        const [row] = await tx
+          .insert(plans)
+          .values({
+            title,
+            normalizedTitle: normalizeText(title),
+            icon,
+            color: '#000000',
+            tier,
+            priceKobo: 100_000,
+            durationUnit: unit,
+            durationValue: value,
+            dayCountingMode: unit === 'DAYS' && value > 1 ? 'ATTENDANCE_DAYS' : null,
+            status,
+            createdAt: new Date(base + i * 1000),
+          })
+          .returning();
+        ids.push(row!.id);
+      }
+      const icons = async () => {
+        const rows = await tx.select().from(plans).orderBy(asc(plans.createdAt));
+        return ids.map((id) => rows.find((r) => r.id === id)!.icon);
+      };
+      await tx.execute(sql.raw(migration));
+      const first = await icons();
+      await tx.execute(sql.raw(migration));
+      result = { first, second: await icons() };
+      throw rollback;
+    }),
+  ).rejects.toBe(rollback);
+  return result!;
+}
+
 describe('migration 0012 backfill', () => {
   it('gives active plans unique icons in creation order and maps legacy names', async () => {
-    const backfill = readFileSync(
-      new URL('../drizzle/0012_plan-icons.sql', import.meta.url),
-      'utf8',
-    );
-    const rollback = new Error('rollback');
-    await expect(
-      db.transaction(async (tx) => {
-        // Only the fixtures below count as active here.
-        await tx.update(plans).set({ status: 'ARCHIVED', archivedAt: new Date() });
-        const base = Date.now();
-        const fixtures = [
-          ['BASIC', 'HOURS', 1, 'clock', 'ACTIVE'],
-          ['BASIC', 'HOURS', 4, 'clock', 'ACTIVE'],
-          ['BASIC', 'DAYS', 5, 'calendar-week', 'ACTIVE'],
-          ['BASIC', 'DAYS', 20, 'calendar-month', 'ACTIVE'],
-          ['VIP', 'HOURS', 4, 'star', 'ACTIVE'],
-          ['VIP', 'DAYS', 1, 'star', 'ACTIVE'],
-          ['ADDON', 'DAYS', 1, 'plus', 'ARCHIVED'],
-          ['CONFERENCE', 'DAYS', 1, 'banana', 'ACTIVE'],
-          ['ADDON', 'DAYS', 1, 'plus', 'ACTIVE'],
-        ] as const;
-        const ids: string[] = [];
-        for (const [i, [tier, unit, value, icon, status]] of fixtures.entries()) {
-          const title = `Backfill ${uuidv7()}`;
-          const [row] = await tx
-            .insert(plans)
-            .values({
-              title,
-              normalizedTitle: normalizeText(title),
-              icon,
-              color: '#000000',
-              tier,
-              priceKobo: 100_000,
-              durationUnit: unit,
-              durationValue: value,
-              dayCountingMode: unit === 'DAYS' && value > 1 ? 'ATTENDANCE_DAYS' : null,
-              status,
-              createdAt: new Date(base + i * 1000),
-            })
-            .returning();
-          ids.push(row!.id);
-        }
-        const icons = async () => {
-          const rows = await tx.select().from(plans).orderBy(asc(plans.createdAt));
-          return ids.map((id) => rows.find((r) => r.id === id)!.icon);
-        };
-        await tx.execute(sql.raw(backfill));
-        const first = await icons();
-        expect(first).toEqual([
-          'clock',
-          'timer',
-          'calendar-range',
-          'calendar-days',
-          'star',
-          'crown',
-          'key-round',
-          'presentation',
-          'key-round',
-        ]);
-        await tx.execute(sql.raw(backfill));
-        expect(await icons()).toEqual(first);
-        throw rollback;
-      }),
-    ).rejects.toBe(rollback);
+    const { first, second } = await backfill([
+      ['BASIC', 'HOURS', 1, 'clock', 'ACTIVE'],
+      ['BASIC', 'HOURS', 4, 'clock', 'ACTIVE'],
+      ['BASIC', 'DAYS', 5, 'calendar-week', 'ACTIVE'],
+      ['BASIC', 'DAYS', 20, 'calendar-month', 'ACTIVE'],
+      ['VIP', 'HOURS', 4, 'star', 'ACTIVE'],
+      ['VIP', 'DAYS', 1, 'star', 'ACTIVE'],
+      ['ADDON', 'DAYS', 1, 'plus', 'ARCHIVED'],
+      ['CONFERENCE', 'DAYS', 1, 'banana', 'ACTIVE'],
+      ['ADDON', 'DAYS', 1, 'plus', 'ACTIVE'],
+    ]);
+    expect(first).toEqual([
+      'clock',
+      'timer',
+      'calendar-range',
+      'calendar-days',
+      'star',
+      'crown',
+      'key-round',
+      'presentation',
+      'key-round',
+    ]);
+    expect(second).toEqual(first);
+  });
+
+  it('replaces an icon from another kind, such as the old fixed Basic clock', async () => {
+    const { first, second } = await backfill([
+      // Before per-plan icons, every Basic plan made through the API was stored as 'clock'.
+      ['BASIC', 'DAYS', 20, 'clock', 'ACTIVE'],
+      ['BASIC', 'HOURS', 1, 'clock', 'ACTIVE'],
+      ['BASIC', 'DAYS', 1, 'clock', 'ACTIVE'],
+      ['VIP', 'DAYS', 5, 'clock', 'ACTIVE'],
+      ['CONFERENCE', 'DAYS', 1, 'users', 'ACTIVE'],
+      ['BASIC', 'DAYS', 7, 'clock', 'ARCHIVED'],
+    ]);
+    expect(first).toEqual(['calendar-days', 'clock', 'sun', 'crown', 'users', 'clock']);
+    expect(second).toEqual(first);
   });
 });

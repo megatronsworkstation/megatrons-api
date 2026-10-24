@@ -1,7 +1,9 @@
 -- Each ACTIVE plan gets its own icon from the set in src/modules/catalog/icons.ts, in creation
--- order: it keeps its current icon when that is in the set and still free, otherwise it takes the
--- first free icon for its kind, then any free one. Legacy names are mapped on every plan; archived
--- plans may share icons. Safe to run again.
+-- order. It keeps its current (legacy-mapped) icon only when that is one of its kind's icons and
+-- still free; otherwise it takes the first free icon for its kind, then any free one. Before this,
+-- plans created through the API got a fixed icon per tier (every Basic plan 'clock', whatever its
+-- length), so a stored icon outside the plan's kind is not a choice worth keeping.
+-- Legacy names are mapped on every plan; archived plans may share icons. Safe to run again.
 DO $$
 DECLARE
 	icon_set text[] := array['clock', 'timer', 'hourglass', 'sun', 'sunrise', 'sunset', 'moon',
@@ -37,7 +39,7 @@ BEGIN
 		END IF;
 		chosen := wanted;
 		IF p.status = 'ACTIVE' THEN
-			IF wanted = ANY (taken) THEN
+			IF NOT (wanted = ANY (kind_icons)) OR wanted = ANY (taken) THEN
 				SELECT t.i INTO chosen
 				FROM unnest(kind_icons || icon_set) WITH ORDINALITY AS t(i, n)
 				WHERE NOT (t.i = ANY (taken))
