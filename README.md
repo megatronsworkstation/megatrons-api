@@ -57,18 +57,19 @@ Migrations use `DATABASE_DIRECT_URL` (Supabase direct connection). The app uses 
 - Set the env vars from `.env.example` in the Vercel project. Generate secrets with `openssl rand -base64 48` (HASH_SECRET) and `openssl rand -base64 32` (VOUCHER_ENCRYPTION_KEY).
 - `vercel.json` schedules `GET /v1/internal/cron/run`; Vercel sends `Authorization: Bearer $CRON_SECRET`.
 - Run `npm run db:migrate` against production before deploying schema-dependent code.
-- Provision the first admin with `npm run db:seed` (BOOTSTRAP_ADMIN_EMAIL). Admins are never created through public signup.
+- Provision the first admin with `npm run db:seed` (BOOTSTRAP_ADMIN_EMAIL), or sign in with Google as that email. Make other existing accounts staff with `POST /v1/admin/users/:id/role`; admins are never created through public signup.
+- `API_URL` must be the public URL that Google redirects back to (the Google client's authorized redirect URI is `${API_URL}/v1/auth/oauth/google/callback`). `getOAuthURL` sends the browser through `${API_URL}/v1/auth/oauth/google/authorize` first, so the sign-in state is bound to a cookie on that same origin.
+- `WEB_ORIGINS` lists both apps (customer and staff). OAuth only returns to these origins.
+- Realtime broadcasts use Supabase's `realtime.send` from the database, so the API needs no Supabase keys. Without `realtime.send` (plain Postgres) broadcasts are skipped; `GET /v1/admin/events` and `GET /v1/me/events` still stream the same events from the database.
 
-## Verification on main
-
-The tests target main's multi-item checkout and purchase-based check-in flow. They do not
-assume the separate v1 branch's voucher, invitation, storage, or email implementation.
+## Verification
 
 ```bash
 export TEST_DATABASE_URL=postgres://megatron:megatron@localhost:5432/megatron_test
-npm run check
+npm run check                 # typecheck, lint, openapi drift, handler check, tests
 npm run test:tz
 npm run test:e2e
+npm run handlers:check        # fails if any operationId has no handler (would return 501)
 ```
 
 Use a disposable database whose name contains a `test` segment. Tests reset that database;
@@ -78,7 +79,7 @@ serves the compiled app in a child process, verifies customer/admin HTTP workflo
 drops the database afterward. Set `E2E_REPORT` to choose the JSON report path (default:
 `/tmp/megatron-main-e2e.json`).
 
-All 18 former scaffold operations now have handlers. Receipt uploads persist in a private
+Every operation has a handler (`npm run handlers:check`). Receipt uploads persist in a private
 S3-compatible bucket, with authorized, short-lived download links. The E2E runner starts local
 storage and mail acceptance fixtures and verifies the full flow, including downloaded bytes.
 See the [completed verification report](docs/verification/2026-10-16/completed/main.md) for
@@ -86,11 +87,14 @@ results and the boundary between local fixtures and live provider verification.
 
 ## Receipt storage and queued mail
 
-Apply migration `0006_complete-main-workflows.sql` with `npm run db:migrate` before starting
-this version. Configure the private bucket with the `S3_*` settings in `.env.example`.
+Apply migrations `0008_complete-main-workflows.sql` and `0009_desk-sales.sql` with
+`npm run db:migrate` before starting this version. 0008 is passing-tests' former 0006, renumbered
+to run after main's 0006/0007; it is guarded, so a database that already applied the old file is
+fine. Configure the private bucket with the `S3_*` settings in `.env.example`.
 Keep public access blocked and grant the service identity only object read/write/delete access
 to `receipts/*`. Use HTTPS for deployed storage endpoints. Multipart files are limited to
-4 MiB so the full request fits the hosting body limit. JPEG, PNG and PDF signatures are checked;
+4 MiB so the full request fits the hosting body limit. The file field is `receipt` (what the
+customer app sends) or `file`. JPEG, PNG and PDF signatures are checked against the declared type;
 missing storage configuration or a failed PUT fails the purchase rather than accepting metadata
 without a file. Existing receipts previously created without stored bytes need to be uploaded again.
 
@@ -113,3 +117,19 @@ link. The frontend `/auth/email-change?token=...` page must submit that token to
 `POST /v1/auth/email-change/confirm`. Confirmation consumes the token once, revokes prior
 sessions and linked identities, and requires Google sign-in with the new email. Suspension and
 deactivation also revoke logins while preserving purchases and attendance history.
+
+## Business settings and day counting
+
+`PATCH /v1/admin/config` edits opening hours, date overrides, payment destinations, the late
+hourly policy and support contacts. They are stored in `app_settings`, validated with the same
+rules as `megatron.config.ts`, and every instance re-reads them within 30 seconds. Multi-day
+passes count only the days the customer comes in; `ATTENDANCE_DAYS` is the only mode and is not
+a setting. Plans saved earlier as `CONSECUTIVE_DAYS` still read back that way, count visits, and
+move to `ATTENDANCE_DAYS` when edited.
+
+## Desk sales
+
+`POST /v1/admin/sales` records a walk-in sale paid by cash, transfer or POS: a verified purchase
+plus a `desk_sales` row with the seller, amount received and change. With `checkIn: true` the
+pass starts and today's visit is recorded in the same transaction. Transfer and POS references
+pay for one order only.

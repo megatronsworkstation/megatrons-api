@@ -196,9 +196,9 @@ async function run() {
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT9kAAAAASUVORK5CYII=',
       'base64',
     );
-    function receipt() {
+    function receipt(field = 'file') {
       const form = new FormData();
-      form.append('file', new Blob([png], { type: 'image/png' }), 'receipt.png');
+      form.append(field, new Blob([png], { type: 'image/png' }), 'receipt.png');
       return form;
     }
     const uploaded = await http(
@@ -210,8 +210,9 @@ async function run() {
     assert.equal(uploaded.latestReceipt.version, 1);
     await http('Customer purchases', '/v1/me/purchases', 200, { actor: user });
     const checkoutKey = randomUUID();
+    // The customer app's CartDrawer sends the file as `receipt`.
     function cart() {
-      const form = receipt();
+      const form = receipt('receipt');
       form.append('items', JSON.stringify([{ planId: plan.id, quantity: 2 }]));
       return form;
     }
