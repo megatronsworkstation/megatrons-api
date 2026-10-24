@@ -120,7 +120,8 @@ export async function updatePlan(id: string, patch: Record<string, unknown>) {
       priceKobo: plan.priceKobo,
       durationValue: plan.durationValue,
       durationUnit: plan.durationUnit,
-      dayCountingMode: plan.dayCountingMode,
+      // ATTENDANCE_DAYS is the only mode. Editing an old CONSECUTIVE_DAYS plan moves it over.
+      dayCountingMode: plan.dayCountingMode && 'ATTENDANCE_DAYS',
       ...patch,
     });
     if (!parsed.success)

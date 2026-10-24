@@ -69,11 +69,10 @@ const PlanFields = z.object({
   priceKobo: Kobo,
   durationValue: z.int().positive().max(366),
   durationUnit: DurationUnit,
-  dayCountingMode: z
-    .literal('ATTENDANCE_DAYS')
-    .nullable()
-    .optional()
-    .meta({ description: 'Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.' }),
+  dayCountingMode: z.literal('ATTENDANCE_DAYS').nullable().optional().meta({
+    description:
+      'Required for multi-day plans. Passes count only the days the customer comes in, so ATTENDANCE_DAYS is the only value; CONSECUTIVE_DAYS is no longer accepted.',
+  }),
 });
 
 const dayRule = (p: {

@@ -1,21 +1,74 @@
 import { z } from 'zod';
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM (24h)');
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD');
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD')
+  .refine((v) => {
+    const [y, m, d] = v.split('-').map(Number) as [number, number, number];
+    const at = new Date(Date.UTC(y, m - 1, d));
+    return at.getUTCFullYear() === y && at.getUTCMonth() === m - 1 && at.getUTCDate() === d;
+  }, 'not a calendar date');
 
 const OpenDay = z
   .object({ open: hhmm, close: hhmm })
   .refine((d) => d.open < d.close, 'open must be before close');
 const Day = z.union([OpenDay, z.literal('closed')]);
 
-const Override = z.union([
-  z.object({ date: isoDate, closed: z.literal(true), note: z.string().optional() }),
-  z
-    .object({ date: isoDate, open: hhmm, close: hhmm, note: z.string().optional() })
-    .refine((d) => d.open < d.close, 'open must be before close'),
-]);
+export const WeeklySchedule = z.object({
+  mon: Day,
+  tue: Day,
+  wed: Day,
+  thu: Day,
+  fri: Day,
+  sat: Day,
+  sun: Day,
+});
 
-const PaymentDestination = z.object({
+/**
+ * A holiday (`closed: true`) or one-off hours. `closed: false` means open, so it needs hours.
+ * Output is normalized: `closed` appears only on closed days.
+ */
+export const ScheduleOverride = z
+  .object({
+    date: isoDate,
+    closed: z.boolean().optional(),
+    open: hhmm.optional(),
+    close: hhmm.optional(),
+    note: z.string().trim().max(200).optional(),
+  })
+  .superRefine((o, ctx) => {
+    if (o.closed === true) return;
+    if (!o.open || !o.close) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [o.open ? 'close' : 'open'],
+        message: 'open and close are required unless closed is true',
+      });
+    } else if (o.open >= o.close) {
+      ctx.addIssue({ code: 'custom', path: ['close'], message: 'open must be before close' });
+    }
+  })
+  .transform((o) => {
+    const note = o.note ? { note: o.note } : {};
+    return o.closed === true
+      ? { date: o.date, closed: true as const, ...note }
+      : { date: o.date, open: o.open!, close: o.close!, ...note };
+  });
+
+export const ScheduleOverrides = z
+  .array(ScheduleOverride)
+  .max(366)
+  .superRefine((list, ctx) => {
+    const seen = new Set<string>();
+    list.forEach((o, i) => {
+      if (seen.has(o.date))
+        ctx.addIssue({ code: 'custom', path: [i, 'date'], message: 'duplicate date' });
+      seen.add(o.date);
+    });
+  });
+
+export const PaymentDestination = z.object({
   /** Stable identifier stored on verified purchases. Never reuse for a different account. */
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,40}$/),
   bankName: z.string().min(1),
@@ -29,16 +82,8 @@ export const AppConfigSchema = z
   .object({
     timezone: z.literal('Africa/Lagos'),
     schedule: z.object({
-      weekly: z.object({
-        mon: Day,
-        tue: Day,
-        wed: Day,
-        thu: Day,
-        fri: Day,
-        sat: Day,
-        sun: Day,
-      }),
-      overrides: z.array(Override).default([]),
+      weekly: WeeklySchedule,
+      overrides: ScheduleOverrides.default([]),
     }),
     dayCountingMode: z.literal('ATTENDANCE_DAYS'),
     lateHourlyPolicy: z.enum(['BLOCK_LATE_ACTIVATION', 'ALLOW_SHORTENED_WITH_ACK']),
@@ -107,10 +152,6 @@ export const AppConfigSchema = z
         path: ['paymentDestinations'],
         message: 'at least one destination must be active',
       });
-    }
-    const dates = cfg.schedule.overrides.map((o) => o.date);
-    if (new Set(dates).size !== dates.length) {
-      ctx.addIssue({ code: 'custom', path: ['schedule', 'overrides'], message: 'duplicate date' });
     }
   });
 
