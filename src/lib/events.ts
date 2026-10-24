@@ -66,14 +66,15 @@ async function hasRealtime(db: Executor): Promise<boolean> {
 /**
  * Broadcast through Supabase Realtime. realtime.send writes to realtime.messages, so the
  * broadcast commits (or rolls back) with the business transaction. It runs in a savepoint:
- * a failed broadcast must never abort the caller's transaction.
+ * a failed broadcast must never abort the caller's transaction. Channels are private: only
+ * clients whose token passes the realtime.messages policies (migration 0014) receive them.
  */
 async function broadcast(db: Executor, topic: string, event: string, data: object) {
   if (!(await hasRealtime(db))) return;
   try {
     await db.transaction(async (sp) => {
       await sp.execute(
-        sql`select realtime.send(${JSON.stringify(data)}::jsonb, ${event}, ${topic}, false)`,
+        sql`select realtime.send(${JSON.stringify(data)}::jsonb, ${event}, ${topic}, true)`,
       );
     });
   } catch (err) {
@@ -105,9 +106,8 @@ export async function emitCustomerEvent(db: Executor, event: CustomerEventPayloa
 }
 
 /**
- * `admin:events` is a public Supabase channel (anyone with the anon key can join), so its
- * broadcasts carry record ids only. The staff app refetches on each event; full payloads stay
- * on the authenticated GET /v1/admin/events stream.
+ * `admin:events` broadcasts carry record ids only. The channel is private to staff now, but the
+ * staff app only refetches on each event; full payloads stay on GET /v1/admin/events.
  */
 const ADMIN_BROADCAST_KEYS = ['userId', 'purchaseId', 'usageSessionId', 'saleId'] as const;
 

@@ -16,7 +16,7 @@ let adminHeaders: Record<string, string>;
 beforeAll(async () => {
   await db.execute(sql`create schema if not exists realtime`);
   await db.execute(
-    sql`create table if not exists realtime.sent (topic text, event text, payload jsonb)`,
+    sql`create table if not exists realtime.sent (topic text, event text, payload jsonb, private boolean)`,
   );
   await installRealtime(false);
 });
@@ -33,7 +33,7 @@ async function installRealtime(fail: boolean) {
   await db.execute(
     fail
       ? sql`create or replace function realtime.send(payload jsonb, event text, topic text, private boolean) returns void language plpgsql as $$ begin raise exception 'realtime down'; end $$`
-      : sql`create or replace function realtime.send(payload jsonb, event text, topic text, private boolean) returns void language sql as $$ insert into realtime.sent values (topic, event, payload) $$`,
+      : sql`create or replace function realtime.send(payload jsonb, event text, topic text, private boolean) returns void language sql as $$ insert into realtime.sent values (topic, event, payload, private) $$`,
   );
 }
 
@@ -52,14 +52,16 @@ describe('Supabase realtime broadcasts', () => {
   it('broadcasts to the customer and admin topics inside the business transaction', async () => {
     const p = await pending();
     await verify(p.id).expect(200);
-    const sent = await db.execute<{ topic: string; event: string; payload: any }>(
+    const sent = await db.execute<{ topic: string; event: string; payload: any; private: boolean }>(
       sql`select * from realtime.sent where payload->>'purchaseId' = ${p.id}`,
     );
     expect(sent.rows.map((r) => `${r.topic} ${r.event}`).sort()).toEqual([
       'admin:events PURCHASE_VERIFIED',
       `customer:${customer.id} PURCHASE_VERIFIED`,
     ]);
-    // The admin topic is public: ids only.
+    // Private channels only: just the readers the realtime.messages policies allow.
+    expect(sent.rows.map((r) => r.private)).toEqual([true, true]);
+    // The admin topic carries ids only.
     const toAdmin = sent.rows.find((r) => r.topic === 'admin:events')!;
     expect(Object.keys(toAdmin.payload).sort()).toEqual(['at', 'purchaseId', 'type', 'userId']);
     const toCustomer = sent.rows.find((r) => r.topic.startsWith('customer:'))!;

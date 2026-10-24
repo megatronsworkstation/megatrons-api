@@ -31,6 +31,9 @@
       "name": "Sessions"
     },
     {
+      "name": "Realtime"
+    },
+    {
       "name": "Admin · Customers"
     },
     {
@@ -1832,6 +1835,64 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/realtime/token": {
+      "get": {
+        "operationId": "getRealtimeToken",
+        "summary": "Token for private Supabase Realtime channels",
+        "description": "Pass it to supabase-js as `accessToken` and join with `{ config: { private: true } }`.\n\nCustomers can read only `customer:<their id>`; staff can also read `admin:events`. Valid for an hour; fetch a new one before it expires.\n\nAnswers 501 when SUPABASE_JWT_SECRET is not configured; apps then poll instead.",
+        "tags": [
+          "Realtime"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Realtime token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealtimeToken"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Error codes: NOT_IMPLEMENTED",
             "content": {
               "application/json": {
                 "schema": {
@@ -7692,6 +7753,27 @@
           "checkedInAt",
           "accessEndsAt",
           "closingAt"
+        ],
+        "additionalProperties": false
+      },
+      "RealtimeToken": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "HS256 JWT for supabase-js `accessToken`"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
         ],
         "additionalProperties": false
       },

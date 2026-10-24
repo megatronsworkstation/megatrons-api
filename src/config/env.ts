@@ -66,6 +66,13 @@ const EnvSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
   /** A private bucket (no public access). */
   SUPABASE_RECEIPTS_BUCKET: z.string().optional(),
+  /**
+   * Signs the Realtime tokens apps use for private channels (GET /v1/realtime/token): the secret
+   * Supabase verifies HS256 JWTs with (legacy JWT secret, or a shared secret imported in JWT Keys).
+   */
+  SUPABASE_JWT_SECRET: z.string().min(32).optional(),
+  /** Key id for an imported signing key, sent as the JWT `kid` header. */
+  SUPABASE_JWT_KID: z.string().optional(),
   /** File storage limit shown to staff. Defaults to 1 GiB (Supabase Free) with RECEIPT_STORAGE=supabase. */
   STORAGE_LIMIT_BYTES: z.coerce.number().int().positive().optional(),
 

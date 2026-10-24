@@ -68,7 +68,12 @@ Migrations use `DATABASE_DIRECT_URL` (Supabase direct connection). The app uses 
   single-use, last two minutes and only work with that verifier; no session token is ever in a URL.
   Deploy the API and both apps back to back: existing sessions keep working, only sign-ins in the
   gap fail.
-- Realtime broadcasts use Supabase's `realtime.send` from the database, so the API needs no Supabase keys. Without `realtime.send` (plain Postgres) broadcasts are skipped; `GET /v1/admin/events` and `GET /v1/me/events` still stream the same events from the database.
+- Realtime broadcasts use Supabase's `realtime.send` from the database, on private channels. Apps
+  get a one-hour token from `GET /v1/realtime/token` (signed with `SUPABASE_JWT_SECRET`), pass it to
+  supabase-js as `accessToken` and join with `{ config: { private: true } }`. Migration 0014's
+  policies on `realtime.messages` let customers read `customer:<their id>` and staff read
+  `admin:events`; nobody can send. Without `realtime.send` (plain Postgres) broadcasts are skipped;
+  `GET /v1/admin/events` and `GET /v1/me/events` still stream the same events from the database.
 
 ## Verification
 
@@ -96,8 +101,9 @@ results and the boundary between local fixtures and live provider verification.
 ## Receipt storage and queued mail
 
 Apply migrations `0008_complete-main-workflows.sql`, `0009_desk-sales.sql`,
-`0010_receipt-reviews.sql`, `0011_receipt-purge.sql`, `0012_plan-icons.sql` and
-`0013_auth-handover.sql` with `npm run db:migrate` before starting this version.
+`0010_receipt-reviews.sql`, `0011_receipt-purge.sql`, `0012_plan-icons.sql`,
+`0013_auth-handover.sql` and `0014_realtime-private.sql` with `npm run db:migrate` before starting
+this version.
 
 `RECEIPT_STORAGE` picks the store: `s3` (any S3-compatible bucket, including Supabase's S3 endpoint)
 or `supabase` (Supabase Storage via supabase-js, with `SUPABASE_URL`, the server-only

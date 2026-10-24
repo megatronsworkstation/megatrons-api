@@ -14,6 +14,7 @@ import {
   registerPurchaseRoutes,
 } from '../modules/purchases/routes.js';
 import { registerAdminSessionRoutes, registerSessionRoutes } from '../modules/sessions/routes.js';
+import { registerRealtimeRoutes } from '../modules/realtime/routes.js';
 import { registerAdminSalesRoutes } from '../modules/sales/routes.js';
 import { registerSystemRoutes } from '../modules/system/routes.js';
 
@@ -31,6 +32,7 @@ export function buildApi() {
   registerCatalogRoutes(api);
   registerPurchaseRoutes(api);
   registerSessionRoutes(api);
+  registerRealtimeRoutes(api);
 
   const adminApi = new ApiRouter(admin, `${API_PREFIX}/admin`);
   registerAdminUserRoutes(adminApi);
@@ -68,6 +70,7 @@ export function buildApi() {
       { name: 'Plans' },
       { name: 'Purchases' },
       { name: 'Sessions' },
+      { name: 'Realtime' },
       { name: 'Admin · Customers' },
       { name: 'Admin · Plans & perks' },
       { name: 'Admin · Purchases' },
