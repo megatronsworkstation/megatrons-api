@@ -26,7 +26,7 @@ async function seedAdmin() {
       type: 'ADMIN',
     })
     .onConflictDoUpdate({ target: users.emailNormalized, set: { type: 'ADMIN' } });
-  console.log(`Admin ready: ${email} (sign in with an email code).`);
+  console.log(`Admin ready: ${email} (sign in with Google using this email).`);
 }
 
 async function seedSamples() {
