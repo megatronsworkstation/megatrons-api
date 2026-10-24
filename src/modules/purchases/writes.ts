@@ -7,6 +7,7 @@ import type { HandlerContext } from '../../http/route.js';
 import { config } from '../../config/index.js';
 import { getDb, type Executor, type Tx } from '../../db/client.js';
 import {
+  deskSales,
   plans,
   planTypes,
   purchaseReceipts,
@@ -103,7 +104,7 @@ async function keyed<T>(
   ).body;
 }
 
-async function terms(db: Executor, planId: string) {
+export async function terms(db: Executor, planId: string) {
   const [plan] = await db.select().from(plans).where(eq(plans.id, planId)).for('share');
   if (!plan) throw new AppError('NOT_FOUND', 'Plan not found.');
   if (plan.status !== 'ACTIVE') throw new AppError('PLAN_UNAVAILABLE', 'Plan is archived.');
@@ -631,9 +632,21 @@ export async function adminPurchaseDetail(db: Executor, p: typeof purchaseSessio
       );
     receipts.push({ ...meta, checksum: receipt!.checksum, duplicateOf: duplicates });
   }
+  const [sale] = await db
+    .select({ sale: deskSales, seller: users })
+    .from(deskSales)
+    .innerJoin(users, eq(users.id, deskSales.soldBy))
+    .where(eq(deskSales.purchaseSessionId, p.id));
   return AdminPurchaseDetail.parse({
     ...detail,
     customer: ref(customer!),
+    deskSale: sale
+      ? {
+          ...sale.sale,
+          soldBy: ref(sale.seller),
+          soldAt: sale.sale.createdAt.toISOString(),
+        }
+      : null,
     paymentReference: p.paymentReference,
     latestReceipt: receipts.find((r) => r.id === detail.latestReceipt?.id) ?? null,
     receipts,

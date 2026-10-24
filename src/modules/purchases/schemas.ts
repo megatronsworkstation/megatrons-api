@@ -103,13 +103,9 @@ export const CheckoutForm = z
       description: 'JSON array of `{ planId, quantity }`, 1 to 100 passes in total',
       example: '[{"planId":"0192…","quantity":2}]',
     }),
-    paymentReference: z
-      .string()
-      .max(100)
-      .optional()
-      .meta({
-        description: 'Reference the customer used on the transfer. Generated when omitted.',
-      }),
+    paymentReference: z.string().max(100).optional().meta({
+      description: 'Reference the customer used on the transfer. Generated when omitted.',
+    }),
   })
   .meta({ id: 'CheckoutForm' });
 
@@ -155,11 +151,24 @@ export const SignedUrl = z.object({ url: z.url(), expiresAt: Timestamp }).meta({
 
 // ---- Admin ----
 
+export const DeskSale = z
+  .object({
+    id: Id,
+    paymentMethod: z.enum(['CASH', 'TRANSFER', 'POS']),
+    amountReceivedKobo: Kobo,
+    changeGivenKobo: z.int().nonnegative(),
+    transactionReference: z.string().nullable(),
+    soldBy: UserRef,
+    soldAt: Timestamp,
+  })
+  .meta({ id: 'DeskSale', description: 'Set when staff sold this pass at the desk' });
+
 export const AdminPurchase = Purchase.extend({
   customer: UserRef,
   paymentReference: z.string(),
   latestReceipt: AdminReceiptMeta.nullable(),
   hasDuplicateReceipt: z.boolean(),
+  deskSale: DeskSale.nullable().optional(),
 }).meta({ id: 'AdminPurchase' });
 
 export const PurchaseReview = z

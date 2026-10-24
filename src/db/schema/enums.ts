@@ -20,6 +20,8 @@ export const purchaseStatus = pgEnum('purchase_status', [
   'CANCELLED',
 ]);
 export const voucherStatus = pgEnum('voucher_status', ['UNUSED', 'REDEEMED', 'REVOKED']);
+/** How a walk-in paid at the desk. */
+export const deskPaymentMethod = pgEnum('desk_payment_method', ['CASH', 'TRANSFER', 'POS']);
 export const usageSessionStatus = pgEnum('usage_session_status', [
   'ACTIVE',
   'EXPIRED',
@@ -50,3 +52,4 @@ export const DAY_COUNTING_MODES = dayCountingMode.enumValues;
 export const PURCHASE_STATUSES = purchaseStatus.enumValues;
 export const VOUCHER_STATUSES = voucherStatus.enumValues;
 export const USAGE_SESSION_STATUSES = usageSessionStatus.enumValues;
+export const DESK_PAYMENT_METHODS = deskPaymentMethod.enumValues;

@@ -12,6 +12,7 @@ import {
   registerPurchaseRoutes,
 } from '../modules/purchases/routes.js';
 import { registerAdminSessionRoutes, registerSessionRoutes } from '../modules/sessions/routes.js';
+import { registerAdminSalesRoutes } from '../modules/sales/routes.js';
 import { registerSystemRoutes } from '../modules/system/routes.js';
 
 export const API_PREFIX = '/v1';
@@ -34,6 +35,7 @@ export function buildApi() {
   registerAdminCatalogRoutes(adminApi);
   registerAdminPurchaseRoutes(adminApi);
   registerAdminSessionRoutes(adminApi);
+  registerAdminSalesRoutes(adminApi);
   registerAdminConfigRoutes(adminApi);
   registerAdminEventRoutes(adminApi);
 
@@ -68,6 +70,7 @@ export function buildApi() {
       { name: 'Admin · Check-in' },
       { name: 'Admin · Vouchers' },
       { name: 'Admin · Sessions' },
+      { name: 'Admin · Sales' },
       { name: 'Admin · Config' },
       { name: 'Admin · Live updates' },
     ],

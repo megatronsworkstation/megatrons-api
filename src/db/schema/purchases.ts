@@ -12,7 +12,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { createdAt, id, tsz, updatedAt } from './_shared.js';
-import { purchaseStatus } from './enums.js';
+import { deskPaymentMethod, purchaseStatus } from './enums.js';
 import { plans } from './catalog.js';
 import { users } from './users.js';
 import type { PaymentInstructionSnapshot, PlanSnapshot } from '../../types/snapshots.js';
@@ -126,3 +126,37 @@ export const receiptObjects = pgTable('receipt_objects', {
   expiresAt: tsz('expires_at').notNull(),
   createdAt: createdAt(),
 });
+
+/** A walk-in sale recorded by staff at the desk: who sold it and how it was paid. */
+export const deskSales = pgTable(
+  'desk_sales',
+  {
+    id: id(),
+    purchaseSessionId: uuid('purchase_session_id')
+      .notNull()
+      .unique()
+      .references(() => purchaseSessions.id),
+    soldBy: uuid('sold_by')
+      .notNull()
+      .references(() => users.id),
+    paymentMethod: deskPaymentMethod('payment_method').notNull(),
+    amountReceivedKobo: bigint('amount_received_kobo', { mode: 'number' }).notNull(),
+    /** Cash handed back when a customer paid more than the price. */
+    changeGivenKobo: bigint('change_given_kobo', { mode: 'number' }).notNull().default(0),
+    /** Bank or POS transaction reference; required unless paid in cash. */
+    transactionReference: text('transaction_reference'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('desk_sales_reference_uq').on(t.paymentMethod, t.transactionReference),
+    index('desk_sales_sold_by_idx').on(t.soldBy, t.createdAt),
+    check(
+      'desk_sales_reference_required',
+      sql`${t.paymentMethod} = 'CASH' or ${t.transactionReference} is not null`,
+    ),
+    check(
+      'desk_sales_amounts_valid',
+      sql`${t.amountReceivedKobo} > 0 and ${t.changeGivenKobo} >= 0`,
+    ),
+  ],
+);

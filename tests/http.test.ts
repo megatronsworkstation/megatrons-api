@@ -162,9 +162,27 @@ describe('OpenAPI document', () => {
       'getSession',
       'listTodayCheckIns',
       'terminateSession',
+      'checkoutPlanPurchases',
+      'getMyReceiptUrl',
+      'getReceiptUrl',
+      'verifyPurchase',
+      'adminGetPlan',
+      'getUser',
+      'runCron',
+      'updateAdminConfig',
+      'streamCustomerEvents',
+      'confirmEmailChange',
+      'authorizeOAuth',
+      'createDeskSale',
+      'changeUserRole',
     ]) {
       expect(ids, id).toContain(id);
     }
+  });
+
+  it('has a handler for every operation (none answer 501)', () => {
+    const { operations } = buildApi();
+    expect(operations.filter((op) => !op.hasHandler).map((op) => op.operationId)).toEqual([]);
   });
 
   it('gives every operation responses', () => {

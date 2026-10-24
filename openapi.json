@@ -49,6 +49,9 @@
       "name": "Admin · Sessions"
     },
     {
+      "name": "Admin · Sales"
+    },
+    {
       "name": "Admin · Config"
     },
     {
@@ -272,6 +275,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/oauth/{provider}/authorize": {
+      "get": {
+        "operationId": "authorizeOAuth",
+        "summary": "Bind sign-in to this browser, then redirect to Google",
+        "description": "The `url` from getOAuthURL points here. Opened as a top-level navigation on API_URL, it sets a short-lived cookie on the same origin as the callback and redirects to Google. Each state binds once.",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "google",
+                "apple"
+              ]
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to Google, or to the web app sign-in page with `error`",
+            "headers": {
+              "Location": {
+                "required": true,
+                "description": "Google authorization URL",
+                "schema": {
+                  "type": "string",
+                  "description": "Google authorization URL"
                 }
               }
             }
@@ -1882,7 +1943,7 @@
       "post": {
         "operationId": "addUser",
         "summary": "Create a customer account",
-        "description": "Always creates a USER. Admin roles are provisioned via the restricted seed process (§2.2). The customer claims the account by verifying the email.\n\n**Admin only.**",
+        "description": "Always creates a USER; make an existing account staff with changeUserRole. The customer claims the account by verifying the email.\n\n**Admin only.**",
         "tags": [
           "Admin · Customers"
         ],
@@ -2414,6 +2475,124 @@
         }
       }
     },
+    "/v1/admin/users/{id}/role": {
+      "post": {
+        "operationId": "changeUserRole",
+        "summary": "Make an existing account staff, or remove staff access",
+        "description": "The change applies on the next request: staff routes check the role every time. The reason is kept in the audit log.\n\nYou cannot change your own role, and the BOOTSTRAP_ADMIN_EMAIL account always stays staff.\n\n**Admin only.**",
+        "tags": [
+          "Admin · Customers"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "Opaque identifier",
+              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+            },
+            "required": true,
+            "description": "Opaque identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "description": "ADMIN makes the account staff; USER removes staff access",
+                    "$ref": "#/components/schemas/UserRole"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500,
+                    "description": "Required reason, kept in the audit log"
+                  }
+                },
+                "required": [
+                  "role",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Role updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: FORBIDDEN, ACCOUNT_INACTIVE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/users/{id}/deactivate": {
       "post": {
         "operationId": "deleteUser",
@@ -2725,7 +2904,7 @@
                     "$ref": "#/components/schemas/DurationUnit"
                   },
                   "dayCountingMode": {
-                    "description": "Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.",
+                    "description": "Required for multi-day plans. Passes count only the days the customer comes in, so ATTENDANCE_DAYS is the only value; CONSECUTIVE_DAYS is no longer accepted.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -2947,7 +3126,7 @@
                     "$ref": "#/components/schemas/DurationUnit"
                   },
                   "dayCountingMode": {
-                    "description": "Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.",
+                    "description": "Required for multi-day plans. Passes count only the days the customer comes in, so ATTENDANCE_DAYS is the only value; CONSECUTIVE_DAYS is no longer accepted.",
                     "anyOf": [
                       {
                         "type": "string",
@@ -5203,6 +5382,106 @@
         }
       }
     },
+    "/v1/admin/sales": {
+      "post": {
+        "operationId": "createDeskSale",
+        "summary": "Record a walk-in sale (cash, transfer or POS)",
+        "description": "Creates a verified purchase for the customer and records how it was paid and which staff member sold it.\n\nWith `checkIn: true` the pass starts and today’s visit is recorded in the same transaction; if check-in is refused (closed, active pass, shortened time not acknowledged) nothing is sold.\n\nA transfer or POS reference can pay for one order only.\n\n**Admin only.**",
+        "tags": [
+          "Admin · Sales"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_\\-:.]{8,128}$",
+              "description": "Unique per logical write; retries reuse it (§7)"
+            },
+            "required": true,
+            "description": "Unique per logical write; retries reuse it (§7)"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeskSaleBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskSaleResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: PLAN_UNAVAILABLE, PAYMENT_AMOUNT_MISMATCH, PAYMENT_ALREADY_USED, USER_HAS_ACTIVE_SESSION, OUTSIDE_OPENING_HOURS, INSUFFICIENT_TIME_BEFORE_CLOSING, IDEMPOTENCY_KEY_REUSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/config": {
       "get": {
         "operationId": "getAdminConfig",
@@ -5443,6 +5722,66 @@
         "enum": [
           "ACTIVE",
           "ARCHIVED"
+        ]
+      },
+      "DeskSaleBody": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Opaque identifier",
+            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+          },
+          "planId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Opaque identifier",
+            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+          },
+          "paymentMethod": {
+            "$ref": "#/components/schemas/DeskPaymentMethod"
+          },
+          "amountReceivedKobo": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Cash may exceed the price (the change is recorded); TRANSFER and POS must equal it",
+            "example": 500000
+          },
+          "transactionReference": {
+            "description": "Bank or POS transaction reference. Required for TRANSFER and POS; ignored for CASH.",
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 100
+          },
+          "checkIn": {
+            "default": false,
+            "description": "Start the pass and record today's visit in the same step",
+            "type": "boolean"
+          },
+          "acknowledgedShortenedMinutes": {
+            "description": "With checkIn on an hourly pass near closing: the shortened minutes shown to the customer",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "userId",
+          "planId",
+          "paymentMethod",
+          "amountReceivedKobo"
+        ]
+      },
+      "DeskPaymentMethod": {
+        "type": "string",
+        "enum": [
+          "CASH",
+          "TRANSFER",
+          "POS"
         ]
       },
       "UpdateAdminConfigBody": {
@@ -7382,6 +7721,16 @@
           },
           "hasDuplicateReceipt": {
             "type": "boolean"
+          },
+          "deskSale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeskSale"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -7522,6 +7871,65 @@
         ],
         "additionalProperties": false
       },
+      "DeskSale": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "Opaque identifier",
+            "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "TRANSFER",
+              "POS"
+            ]
+          },
+          "amountReceivedKobo": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Amount in kobo (NGN × 100)",
+            "example": 500000
+          },
+          "changeGivenKobo": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "transactionReference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "soldBy": {
+            "$ref": "#/components/schemas/UserRef"
+          },
+          "soldAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "paymentMethod",
+          "amountReceivedKobo",
+          "changeGivenKobo",
+          "transactionReference",
+          "soldBy",
+          "soldAt"
+        ],
+        "additionalProperties": false,
+        "description": "Set when staff sold this pass at the desk"
+      },
       "AdminPurchaseDetail": {
         "type": "object",
         "properties": {
@@ -7637,6 +8045,16 @@
           },
           "hasDuplicateReceipt": {
             "type": "boolean"
+          },
+          "deskSale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeskSale"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "receipts": {
             "type": "array",
@@ -8569,6 +8987,45 @@
           "plan",
           "sessionStatus",
           "checkedInBy"
+        ],
+        "additionalProperties": false
+      },
+      "DeskSaleResult": {
+        "type": "object",
+        "properties": {
+          "sale": {
+            "$ref": "#/components/schemas/DeskSale"
+          },
+          "purchase": {
+            "$ref": "#/components/schemas/AdminPurchaseDetail"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminSession"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when checkIn was true"
+          },
+          "checkIn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "sale",
+          "purchase",
+          "session",
+          "checkIn"
         ],
         "additionalProperties": false
       },

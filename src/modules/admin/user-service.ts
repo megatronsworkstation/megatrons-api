@@ -1,4 +1,5 @@
 import { and, eq, gt, gte, lt, or, ilike, sql } from 'drizzle-orm';
+import { env } from '../../config/env.js';
 import { getDb, type Executor } from '../../db/client.js';
 import { authAccounts, pendingEmailChanges, usageSessions, users } from '../../db/schema/index.js';
 import { AppError, uniqueViolation } from '../../lib/errors.js';
@@ -237,6 +238,40 @@ export async function changeStatus(ctx: Context, action: 'suspend' | 'reactivate
       reason: ctx.body.reason,
     });
     await emitAdminEvent(tx, 'USER_STATUS_CHANGED', { userId: u.id, status });
+    return getAdminUser(u.id, tx);
+  });
+}
+/**
+ * Make an existing account staff (ADMIN) or take that away. Staff cannot change their own role,
+ * and BOOTSTRAP_ADMIN_EMAIL always stays staff (sign-in would restore it anyway).
+ */
+export async function changeRole(ctx: Context) {
+  const role: 'ADMIN' | 'USER' = ctx.body.role;
+  return getDb().transaction(async (tx) => {
+    const [u] = await tx.select().from(users).where(eq(users.id, ctx.params.id)).for('update');
+    if (!u) throw new AppError('NOT_FOUND', 'User not found.');
+    if (u.id === ctx.auth!.user.id)
+      throw new AppError('FORBIDDEN', 'Ask another staff member to change your role.');
+    if (u.type === role) return getAdminUser(u.id, tx);
+    if (
+      role === 'USER' &&
+      env.BOOTSTRAP_ADMIN_EMAIL &&
+      u.emailNormalized === normalizeEmail(env.BOOTSTRAP_ADMIN_EMAIL)
+    )
+      throw new AppError('FORBIDDEN', 'BOOTSTRAP_ADMIN_EMAIL is always staff.');
+    if (role === 'ADMIN' && u.status !== 'ACTIVE')
+      throw new AppError('INVALID_STATE', 'Reactivate the account before making it staff.');
+    await tx.update(users).set({ type: role }).where(eq(users.id, u.id));
+    await recordAdminAction(tx, {
+      adminId: ctx.auth!.user.id,
+      requestId: ctx.requestId,
+      action: role === 'ADMIN' ? 'USER_MADE_STAFF' : 'USER_STAFF_REMOVED',
+      targetType: 'user',
+      targetId: u.id,
+      reason: ctx.body.reason,
+      changes: { role: { from: u.type, to: role } },
+    });
+    await emitAdminEvent(tx, 'USER_ROLE_CHANGED', { userId: u.id, role });
     return getAdminUser(u.id, tx);
   });
 }
