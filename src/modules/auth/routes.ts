@@ -1,9 +1,16 @@
 import { z } from 'zod';
 import { confirmEmailChange } from '../admin/user-service.js';
-import { authorizeGoogle, completeGoogle, startGoogle } from './google.js';
+import { authorizeGoogle, completeGoogle, exchangeHandover, startGoogle } from './google.js';
 import { getDb } from '../../db/client.js';
 import type { ApiRouter } from '../../http/route.js';
-import { OAuthCallbackQuery, OAuthProviderParams, OAuthUrl, OAuthUrlQuery } from './schemas.js';
+import {
+  HandoverBody,
+  HandoverResult,
+  OAuthCallbackQuery,
+  OAuthProviderParams,
+  OAuthUrl,
+  OAuthUrlQuery,
+} from './schemas.js';
 import { clearSessionCookie, revokeAuthSession } from './session.js';
 
 export function registerAuthRoutes(api: ApiRouter) {
@@ -12,7 +19,8 @@ export function registerAuthRoutes(api: ApiRouter) {
     path: '/auth/oauth/:provider/url',
     operationId: 'getOAuthURL',
     summary: 'Start Google sign-in',
-    description: 'Generates Google OAuth URL with state and PKCE.',
+    description:
+      'Generates the Google OAuth URL with state and PKCE. `handoverChallenge` is required: the sign-in ends with a one-time code that only the verifier behind it can exchange (POST /v1/auth/handover).',
     tags: ['Auth'],
     auth: 'public',
     params: OAuthProviderParams,
@@ -46,7 +54,8 @@ export function registerAuthRoutes(api: ApiRouter) {
     path: '/auth/oauth/:provider/callback',
     operationId: 'completeOAuth',
     summary: 'OAuth redirect target (Google)',
-    description: 'Handles the Google OAuth callback.',
+    description:
+      'Handles the Google OAuth callback and redirects to `<app>/auth/callback?code=<one-time code>&returnPath=…`. No session token is put in any URL; the app exchanges the code at POST /v1/auth/handover. Errors redirect to the app’s sign-in page with `error`.',
     tags: ['Auth'],
     auth: 'public',
     params: OAuthProviderParams,
@@ -58,6 +67,23 @@ export function registerAuthRoutes(api: ApiRouter) {
     },
     errors: ['AUTH_CHALLENGE_INVALID', 'ACCOUNT_LINK_REQUIRED', 'ACCOUNT_INACTIVE'],
     handler: completeGoogle,
+  });
+
+  api.route({
+    method: 'post',
+    path: '/auth/handover',
+    operationId: 'exchangeAuthHandover',
+    summary: 'Exchange a sign-in handover code for a session (app servers)',
+    description: [
+      'After Google sign-in the browser lands on `<app>/auth/callback?code=…&returnPath=…`. The app’s server posts that `code` with the `verifier` whose base64url(SHA-256) it sent as `handoverChallenge` to getOAuthURL, and sets the returned token as its own session cookie.',
+      'A code works once, for two minutes, with that verifier only (five wrong tries burn it), and only while the user is active. Every failure is the same 400 AUTH_CHALLENGE_INVALID. No cookie is set; call it server-side, without an Origin header.',
+    ].join('\n\n'),
+    tags: ['Auth'],
+    auth: 'public',
+    body: HandoverBody,
+    response: { status: 200, description: 'Session created', schema: HandoverResult },
+    errors: ['AUTH_CHALLENGE_INVALID', 'RATE_LIMITED'],
+    handler: exchangeHandover,
   });
 
   api.route({

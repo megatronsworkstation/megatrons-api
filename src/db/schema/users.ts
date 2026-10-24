@@ -93,6 +93,8 @@ export const oauthStates = pgTable(
     userId: uuid('user_id').references(() => users.id),
     codeVerifier: text('code_verifier'),
     nonce: text('nonce'),
+    /** base64url(SHA-256(verifier)) from the app; the handover code is bound to it. */
+    handoverChallenge: text('handover_challenge'),
     returnPath: text('return_path').notNull().default('/'),
     expiresAt: tsz('expires_at').notNull(),
     consumedAt: tsz('consumed_at'),
@@ -119,5 +121,23 @@ export const pendingEmailChanges = pgTable('pending_email_changes', {
   emailNormalized: text('email_normalized').notNull().unique(),
   tokenHash: text('token_hash').notNull().unique(),
   expiresAt: tsz('expires_at').notNull(),
+  createdAt: createdAt(),
+});
+
+/**
+ * One-time sign-in handover. The OAuth callback redirects the browser to the app with a code;
+ * the app's server exchanges it, with the verifier only that browser holds, for a session.
+ */
+export const authHandovers = pgTable('auth_handovers', {
+  id: id(),
+  codeHash: text('code_hash').notNull().unique(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  challenge: text('challenge').notNull(),
+  /** Wrong-verifier tries; the code is burned at the limit. */
+  attempts: integer('attempts').notNull().default(0),
+  expiresAt: tsz('expires_at').notNull(),
+  consumedAt: tsz('consumed_at'),
   createdAt: createdAt(),
 });

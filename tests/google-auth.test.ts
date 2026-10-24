@@ -1,10 +1,19 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import request from 'supertest';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/create-app.js';
 import { env } from '../src/config/env.js';
 import { closeDb, getDb } from '../src/db/client.js';
-import { authAccounts, authSessions, oauthStates } from '../src/db/schema/index.js';
+import {
+  authAccounts,
+  authHandovers,
+  authSessions,
+  oauthStates,
+  users,
+} from '../src/db/schema/index.js';
+import { keyedHash } from '../src/lib/crypto.js';
+import { handoverLimits } from '../src/modules/auth/google.js';
 import { createUser, loginHeaders } from './helpers.js';
 
 const app = createApp();
@@ -35,12 +44,18 @@ const cookiesOf = (res: request.Response) =>
   (res.headers['set-cookie'] as unknown as string[] | undefined)
     ?.map((c) => c.split(';')[0])
     .join('; ') ?? '';
+/** What each app does: a verifier kept in its own httpOnly cookie, and its SHA-256 challenge. */
+function pkce() {
+  const verifier = randomBytes(32).toString('base64url');
+  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
+}
 /** getOAuthURL, then the browser's top-level hop through API_URL that binds the state. */
 async function start(query = {}, headers = {}) {
+  const { verifier, challenge } = pkce();
   const res = await request(app)
     .get('/v1/auth/oauth/google/url')
     .set(headers)
-    .query(query)
+    .query({ handoverChallenge: challenge, ...query })
     .expect(200);
   const hop = new URL(res.body.url);
   expect(hop.origin + hop.pathname).toBe(`${env.API_URL}/v1/auth/oauth/google/authorize`);
@@ -54,7 +69,25 @@ async function start(query = {}, headers = {}) {
     hop: hop.pathname + hop.search,
     urlCookie: cookiesOf(res),
     cookie: cookiesOf(bound),
+    verifier,
   };
+}
+/** The app's server exchanging the callback's code (no cookie, no Origin). */
+const handover = (code: string | null, verifier: string) =>
+  request(app).post('/v1/auth/handover').send({ code, verifier });
+async function handoverRow(res: request.Response) {
+  const code = new URL(res.headers.location!).searchParams.get('code')!;
+  const [row] = await db
+    .select()
+    .from(authHandovers)
+    .where(eq(authHandovers.codeHash, keyedHash('auth-handover', code)));
+  return row!;
+}
+async function sessionToken(res: request.Response, verifier: string) {
+  const code = new URL(res.headers.location!).searchParams.get('code');
+  const exchanged = await handover(code, verifier).expect(200);
+  expect(exchanged.headers['set-cookie']).toBeUndefined();
+  return exchanged.body.token as string;
 }
 function callback(state: string, cookie: string) {
   const req = request(app)
@@ -65,15 +98,25 @@ function callback(state: string, cookie: string) {
 }
 
 describe('Google callback using mocked provider responses', () => {
-  it("keeps main's frontend token transfer and returns an authenticated profile", async () => {
+  it('hands the app a one-time code, never a session token, and returns a profile', async () => {
     const flow = await start({ returnPath: 'http://localhost:3000/plans' });
     const res = await callback(flow.state, flow.cookie).expect(302);
     const target = new URL(res.headers.location!);
     expect(target.origin).toBe('http://localhost:3000');
     expect(target.pathname).toBe('/auth/callback');
+    expect([...target.searchParams.keys()].sort()).toEqual(['code', 'returnPath']);
     expect(target.searchParams.get('returnPath')).toBe('/plans');
-    const token = target.searchParams.get('token');
-    expect(token).toBeTruthy();
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['referrer-policy']).toBe('no-referrer');
+    // No session exists until the exchange, and none is set as a cookie on the API origin.
+    expect(cookiesOf(res)).not.toMatch(/mg_session/);
+    const userId = (await handoverRow(res)).userId;
+    expect(await db.select().from(authSessions).where(eq(authSessions.userId, userId))).toEqual([]);
+    const token = await sessionToken(res, flow.verifier);
+    expect(res.headers.location).not.toContain(token);
+    expect(
+      await db.select().from(authSessions).where(eq(authSessions.userId, userId)),
+    ).toHaveLength(1);
     const me = await request(app).get('/v1/me').set('Cookie', `mg_session=${token}`).expect(200);
     expect(me.body).toMatchObject({
       role: 'USER',
@@ -93,7 +136,7 @@ describe('Google callback using mocked provider responses', () => {
       );
     const flow = await start();
     const result = await callback(flow.state, flow.cookie).expect(302);
-    const token = new URL(result.headers.location!).searchParams.get('token');
+    const token = await sessionToken(result, flow.verifier);
     const me = await request(app).get('/v1/me').set('Cookie', `mg_session=${token}`).expect(200);
     expect(me.body).toMatchObject({
       id: user.id,
@@ -134,7 +177,8 @@ describe('Google callback using mocked provider responses', () => {
     expect(target.origin).toBe('http://localhost:3001');
     expect(target.pathname).toBe('/auth/callback');
     expect(target.searchParams.get('returnPath')).toBe('/today');
-    expect(target.searchParams.get('token')).toBeTruthy();
+    expect(target.searchParams.get('code')).toBeTruthy();
+    expect(target.searchParams.has('token')).toBe(false);
   });
 
   it.each([
@@ -164,7 +208,7 @@ describe('Google callback using mocked provider responses', () => {
         );
       const flow = await start();
       const res = await callback(flow.state, flow.cookie).expect(302);
-      const token = new URL(res.headers.location!).searchParams.get('token');
+      const token = await sessionToken(res, flow.verifier);
       const me = await request(app).get('/v1/me').set('Cookie', `mg_session=${token}`).expect(200);
       expect(me.body).toMatchObject({ id: existing.id, role: 'ADMIN' });
     } finally {
@@ -186,7 +230,7 @@ describe('Google callback using mocked provider responses', () => {
       );
     const flow = await start();
     const res = await callback(flow.state, flow.cookie).expect(302);
-    const token = new URL(res.headers.location!).searchParams.get('token');
+    const token = await sessionToken(res, flow.verifier);
     const me = await request(app).get('/v1/me').set('Cookie', `mg_session=${token}`).expect(200);
     expect(me.body).toMatchObject({ name: 'Ada Obi', role: 'USER' });
   });
@@ -244,7 +288,10 @@ describe('Google callback using mocked provider responses', () => {
   });
 
   it('requires authentication to request LINK intent', async () => {
-    await request(app).get('/v1/auth/oauth/google/url').query({ intent: 'LINK' }).expect(401);
+    await request(app)
+      .get('/v1/auth/oauth/google/url')
+      .query({ intent: 'LINK', handoverChallenge: pkce().challenge })
+      .expect(401);
   });
 
   it('links only the signed-in account to its verified provider identity', async () => {
@@ -270,8 +317,138 @@ describe('Google callback using mocked provider responses', () => {
   it.each(['https://evil.example/phish', '//evil.example', '/\\evil.example'])(
     'rejects unsafe return path %s',
     async (returnPath) => {
-      const res = await request(app).get('/v1/auth/oauth/google/url').query({ returnPath });
+      const res = await request(app)
+        .get('/v1/auth/oauth/google/url')
+        .query({ returnPath, handoverChallenge: pkce().challenge });
       expect([403, 422]).toContain(res.status);
+      expect(Object.keys(res.body.fieldErrors ?? {})).not.toContain('query.handoverChallenge');
     },
   );
+
+  it.each([
+    ['missing', undefined],
+    ['too short', 'abc'],
+    ['not base64url', `${'a'.repeat(42)}=`],
+    ['too long', 'a'.repeat(44)],
+  ])('rejects a %s handoverChallenge', async (_label, handoverChallenge) => {
+    const res = await request(app)
+      .get('/v1/auth/oauth/google/url')
+      .query(handoverChallenge === undefined ? {} : { handoverChallenge })
+      .expect(422);
+    expect(Object.keys(res.body.fieldErrors)).toContain('query.handoverChallenge');
+  });
+
+  it("refuses another browser's verifier, and burns the code after five tries", async () => {
+    const flow = await start();
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    const code = new URL(res.headers.location!).searchParams.get('code');
+    const other = pkce().verifier; // the sender's victim never had this browser's verifier
+    for (let i = 0; i < 5; i++) {
+      const fail = await handover(code, other).expect(400);
+      expect(fail.body).toMatchObject({ code: 'AUTH_CHALLENGE_INVALID' });
+      expect(fail.body.details).toBeUndefined();
+    }
+    await handover(code, flow.verifier).expect(400);
+  });
+
+  it('works once: a replay fails', async () => {
+    const flow = await start();
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    const code = new URL(res.headers.location!).searchParams.get('code');
+    await handover(code, flow.verifier).expect(200);
+    const replay = await handover(code, flow.verifier).expect(400);
+    expect(replay.body.code).toBe('AUTH_CHALLENGE_INVALID');
+  });
+
+  it('fails for an expired code, an unknown code and an inactive user, all alike', async () => {
+    const flow = await start();
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    const code = new URL(res.headers.location!).searchParams.get('code');
+    await db.update(authHandovers).set({ expiresAt: new Date(Date.now() - 1000) });
+    const expired = await handover(code, flow.verifier).expect(400);
+    const unknown = await handover('not-a-code', flow.verifier).expect(400);
+    expect(unknown.body.message).toBe(expired.body.message);
+
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(Response.json({ access_token: 'test-token' }))
+      .mockResolvedValueOnce(
+        Response.json({
+          id: crypto.randomUUID(),
+          email: `${crypto.randomUUID()}@test.local`,
+          verified_email: true,
+        }),
+      );
+    const second = await start();
+    const done = await callback(second.state, second.cookie).expect(302);
+    const pending = new URL(done.headers.location!).searchParams.get('code');
+    await db
+      .update(users)
+      .set({ status: 'SUSPENDED' })
+      .where(eq(users.id, (await handoverRow(done)).userId));
+    const inactive = await handover(pending, second.verifier).expect(400);
+    expect(inactive.body.message).toBe(expired.body.message);
+  });
+
+  it('stores only a hash of the code, bound to the challenge, for two minutes', async () => {
+    const flow = await start();
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    const row = await handoverRow(res);
+    const code = new URL(res.headers.location!).searchParams.get('code')!;
+    expect(row.codeHash).not.toContain(code);
+    expect(row.challenge).toBe(createHash('sha256').update(flow.verifier).digest('base64url'));
+    expect(row.expiresAt.getTime() - row.createdAt.getTime()).toBeLessThanOrEqual(121_000);
+  });
+
+  it('links Google to the account that started LINK, without an API-origin cookie', async () => {
+    const user = await createUser();
+    const headers = await loginHeaders(user.id);
+    const googleId = crypto.randomUUID();
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(Response.json({ access_token: 'test-token' }))
+      .mockResolvedValueOnce(
+        Response.json({ id: googleId, email: user.email, verified_email: true }),
+      );
+    const flow = await start({ intent: 'LINK' }, headers);
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    expect(new URL(res.headers.location!).searchParams.get('code')).toBeTruthy();
+    const accounts = await db.select().from(authAccounts).where(eq(authAccounts.userId, user.id));
+    expect(accounts.map((a) => a.providerAccountId)).toEqual([googleId]);
+  });
+
+  it('rate-limits handover attempts per caller', async () => {
+    const saved = { ...handoverLimits };
+    handoverLimits.perIp = 2;
+    handoverLimits.windowMs = 60 * 60_000;
+    try {
+      const ip = `10.9.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+      const tryOnce = () =>
+        request(app)
+          .post('/v1/auth/handover')
+          .set('X-Forwarded-For', ip)
+          .send({ code: 'nope', verifier: 'nope' });
+      await tryOnce().expect(400);
+      await tryOnce().expect(400);
+      const limited = await tryOnce().expect(429);
+      expect(limited.body.code).toBe('RATE_LIMITED');
+    } finally {
+      Object.assign(handoverLimits, saved);
+    }
+  });
+
+  it('lets the cron delete expired handover codes', async () => {
+    const flow = await start();
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    const row = await handoverRow(res);
+    await db
+      .update(authHandovers)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(authHandovers.id, row.id));
+    await request(app)
+      .get('/v1/internal/cron/run')
+      .set('Authorization', 'Bearer test-cron-secret-123')
+      .expect(200);
+    expect(await db.select().from(authHandovers).where(eq(authHandovers.id, row.id))).toEqual([]);
+  });
 });

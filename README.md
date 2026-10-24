@@ -60,6 +60,14 @@ Migrations use `DATABASE_DIRECT_URL` (Supabase direct connection). The app uses 
 - Provision the first admin with `npm run db:seed` (BOOTSTRAP_ADMIN_EMAIL), or sign in with Google as that email. Make other existing accounts staff with `POST /v1/admin/users/:id/role`; admins are never created through public signup.
 - `API_URL` must be the public URL that Google redirects back to (the Google client's authorized redirect URI is `${API_URL}/v1/auth/oauth/google/callback`). `getOAuthURL` sends the browser through `${API_URL}/v1/auth/oauth/google/authorize` first, so the sign-in state is bound to a cookie on that same origin.
 - `WEB_ORIGINS` lists both apps (customer and staff). OAuth only returns to these origins.
+- Sign-in handover: the app makes a verifier (32 random bytes, base64url), keeps it in an httpOnly
+  cookie on its own origin, and sends `handoverChallenge = base64url(SHA-256(verifier))` to
+  `GET /v1/auth/oauth/google/url`. After Google the browser lands on
+  `<app>/auth/callback?code=…&returnPath=…`. The app's server posts `{ code, verifier }` to
+  `POST /v1/auth/handover` and sets the returned `token` as its session cookie. Codes are
+  single-use, last two minutes and only work with that verifier; no session token is ever in a URL.
+  Deploy the API and both apps back to back: existing sessions keep working, only sign-ins in the
+  gap fail.
 - Realtime broadcasts use Supabase's `realtime.send` from the database, so the API needs no Supabase keys. Without `realtime.send` (plain Postgres) broadcasts are skipped; `GET /v1/admin/events` and `GET /v1/me/events` still stream the same events from the database.
 
 ## Verification
@@ -88,8 +96,8 @@ results and the boundary between local fixtures and live provider verification.
 ## Receipt storage and queued mail
 
 Apply migrations `0008_complete-main-workflows.sql`, `0009_desk-sales.sql`,
-`0010_receipt-reviews.sql`, `0011_receipt-purge.sql` and `0012_plan-icons.sql` with
-`npm run db:migrate` before starting this version.
+`0010_receipt-reviews.sql`, `0011_receipt-purge.sql`, `0012_plan-icons.sql` and
+`0013_auth-handover.sql` with `npm run db:migrate` before starting this version.
 
 `RECEIPT_STORAGE` picks the store: `s3` (any S3-compatible bucket, including Supabase's S3 endpoint)
 or `supabase` (Supabase Storage via supabase-js, with `SUPABASE_URL`, the server-only

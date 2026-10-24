@@ -2,6 +2,7 @@ import { and, eq, isNull, lt, lte, sql } from 'drizzle-orm';
 import { getDb } from '../../db/client.js';
 import {
   adminEvents,
+  authHandovers,
   authSessions,
   customerEvents,
   oauthStates,
@@ -48,6 +49,7 @@ export async function runMaintenance() {
   await db.delete(oauthStates).where(lte(oauthStates.expiresAt, now));
   await db.delete(authSessions).where(lte(authSessions.expiresAt, now));
   await db.delete(pendingEmailChanges).where(lte(pendingEmailChanges.expiresAt, now));
+  await db.delete(authHandovers).where(lte(authHandovers.expiresAt, now));
   await db
     .delete(rateLimits)
     .where(lt(rateLimits.windowStart, new Date(now.getTime() - 86_400_000)));

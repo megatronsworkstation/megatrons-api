@@ -3,12 +3,13 @@ import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { env, isProd } from '../../config/env.js';
 import { getDb } from '../../db/client.js';
-import { authAccounts, oauthStates, users } from '../../db/schema/index.js';
+import { authAccounts, authHandovers, oauthStates, users } from '../../db/schema/index.js';
 import type { HandlerContext } from '../../http/route.js';
 import { keyedHash } from '../../lib/crypto.js';
 import { AppError, notImplemented } from '../../lib/errors.js';
 import { normalizeEmail } from '../../lib/normalize.js';
-import { createAuthSession, setSessionCookie } from './session.js';
+import { createAuthSession } from './session.js';
+import { hitRateLimit } from '../../lib/rate-limit.js';
 
 type Context = HandlerContext<any, any, any>;
 const browserCookie = 'mg_oauth';
@@ -80,6 +81,7 @@ export async function startGoogle(ctx: Context) {
       intent: ctx.query.intent,
       userId: ctx.query.intent === 'LINK' ? ctx.auth!.user.id : null,
       codeVerifier: crypto.randomBytes(32).toString('base64url'),
+      handoverChallenge: ctx.query.handoverChallenge,
       returnPath: path,
       expiresAt: new Date(Date.now() + 10 * 60_000),
     });
@@ -159,6 +161,9 @@ export async function completeGoogle(ctx: Context) {
   if (!state) return errorRedirect('invalid_state');
   ctx.res.clearCookie(browserCookie, cookieOptions);
   target = returnTarget(state.returnPath);
+  // States from before handover codes have no challenge to bind the code to.
+  if (!state.handoverChallenge) return errorRedirect('invalid_state');
+  const challenge = state.handoverChallenge;
   if (ctx.query.error || !ctx.query.code) return errorRedirect(ctx.query.error ?? 'oauth_failed');
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET)
     return errorRedirect('oauth_not_configured');
@@ -185,8 +190,8 @@ export async function completeGoogle(ctx: Context) {
     if (!response.ok) return errorRedirect('userinfo_failed');
     const info = UserInfo.parse(await response.json());
     const email = normalizeEmail(info.email);
-    const session = await getDb().transaction(async (tx) => {
-      // Serialize identity creation/linking; both the user and session commit together.
+    const handover = await getDb().transaction(async (tx) => {
+      // Serialize identity creation/linking; the user and its handover code commit together.
       for (const lock of [`google:${info.id}`, `email:${email}`].sort()) {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${lock}, 0))`);
       }
@@ -201,11 +206,16 @@ export async function completeGoogle(ctx: Context) {
         .from(users)
         .where(account ? eq(users.id, account.userId) : eq(users.emailNormalized, email))
         .for('update');
+      // LINK: the account that started the flow (signed in at getOAuthURL, recorded on the state,
+      // and bound to this browser) must be the one the verified Google identity belongs to.
+      const [linking] =
+        state.intent === 'LINK' && state.userId
+          ? await tx.select().from(users).where(eq(users.id, state.userId))
+          : [];
       if (
         state.intent === 'LINK' &&
-        (!ctx.auth ||
-          ctx.auth.user.id !== state.userId ||
-          normalizeEmail(ctx.auth.user.email) !== email ||
+        (!linking ||
+          normalizeEmail(linking.email) !== email ||
           (account && account.userId !== state.userId))
       ) {
         throw new AppError(
@@ -239,11 +249,19 @@ export async function completeGoogle(ctx: Context) {
         await tx
           .insert(authAccounts)
           .values({ userId: user!.id, provider: 'GOOGLE', providerAccountId: info.id });
-      return createAuthSession(tx, user!.id);
+      // No session yet: the app's server exchanges this one-time code, with the verifier only
+      // the starting browser holds, at POST /v1/auth/handover. No token ever goes in a URL.
+      const code = crypto.randomBytes(32).toString('base64url');
+      await tx.insert(authHandovers).values({
+        codeHash: keyedHash('auth-handover', code),
+        userId: user!.id,
+        challenge,
+        expiresAt: new Date(Date.now() + HANDOVER_TTL_MS),
+      });
+      return code;
     });
-    setSessionCookie(ctx.res, session.token, session.expiresAt);
     const callback = new URL('/auth/callback', target.origin);
-    callback.searchParams.set('token', session.token);
+    callback.searchParams.set('code', handover);
     callback.searchParams.set('returnPath', target.finalPath);
     ctx.res.setHeader('Cache-Control', 'no-store');
     ctx.res.setHeader('Referrer-Policy', 'no-referrer');
@@ -251,4 +269,67 @@ export async function completeGoogle(ctx: Context) {
   } catch (error) {
     return errorRedirect(error instanceof AppError ? error.code.toLowerCase() : 'oauth_failed');
   }
+}
+
+export const HANDOVER_TTL_MS = 2 * 60_000;
+/** Wrong verifiers allowed per code before it is burned. */
+const HANDOVER_MAX_ATTEMPTS = 5;
+/** Exchanges per caller IP and window. Generous: an app server signs in many people. */
+export const handoverLimits = { perIp: 300, windowMs: 10 * 60_000 };
+
+const handoverInvalid = () =>
+  new AppError('AUTH_CHALLENGE_INVALID', 'This sign-in link is invalid or has expired.');
+
+/**
+ * POST /v1/auth/handover, called by the app's server. Consumes the code once, only with the
+ * verifier whose SHA-256 is the challenge from getOAuthURL, and only for an ACTIVE user; then
+ * creates the session. Every failure is the same AUTH_CHALLENGE_INVALID.
+ */
+export async function exchangeHandover(ctx: Context) {
+  // The apps call from their servers, so one IP carries many users; this only caps floods.
+  await hitRateLimit(
+    getDb(),
+    `auth-handover:${ctx.req.ip ?? 'unknown'}`,
+    handoverLimits.perIp,
+    handoverLimits.windowMs,
+  );
+  const { code, verifier } = ctx.body as { code: string; verifier: string };
+  const result = await getDb().transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(authHandovers)
+      .where(
+        and(
+          eq(authHandovers.codeHash, keyedHash('auth-handover', code)),
+          isNull(authHandovers.consumedAt),
+          gt(authHandovers.expiresAt, new Date()),
+        ),
+      )
+      .for('update');
+    if (!row) return null;
+    const expected = Buffer.from(row.challenge);
+    const actual = Buffer.from(crypto.createHash('sha256').update(verifier).digest('base64url'));
+    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
+      const attempts = row.attempts + 1;
+      await tx
+        .update(authHandovers)
+        .set({
+          attempts,
+          ...(attempts >= HANDOVER_MAX_ATTEMPTS ? { consumedAt: new Date() } : {}),
+        })
+        .where(eq(authHandovers.id, row.id));
+      return null;
+    }
+    await tx
+      .update(authHandovers)
+      .set({ consumedAt: new Date() })
+      .where(eq(authHandovers.id, row.id));
+    const [user] = await tx.select().from(users).where(eq(users.id, row.userId));
+    if (user?.status !== 'ACTIVE') return null;
+    const session = await createAuthSession(tx, user.id);
+    return { token: session.token, expiresAt: session.expiresAt.toISOString() };
+  });
+  if (!result) throw handoverInvalid();
+  ctx.res.setHeader('Cache-Control', 'no-store');
+  return result;
 }

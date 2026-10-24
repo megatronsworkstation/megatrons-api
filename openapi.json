@@ -211,7 +211,7 @@
       "get": {
         "operationId": "getOAuthURL",
         "summary": "Start Google sign-in",
-        "description": "Generates Google OAuth URL with state and PKCE.",
+        "description": "Generates the Google OAuth URL with state and PKCE. `handoverChallenge` is required: the sign-in ends with a one-time code that only the verifier behind it can exchange (POST /v1/auth/handover).",
         "tags": [
           "Auth"
         ],
@@ -249,6 +249,17 @@
               "maxLength": 1000,
               "description": "Relative path or absolute URL on an allowed web origin"
             }
+          },
+          {
+            "in": "query",
+            "name": "handoverChallenge",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "description": "base64url(SHA-256(verifier)). The app makes the verifier (32 random bytes, base64url), keeps it in an httpOnly cookie on its own origin, and later exchanges the handover code with it."
+            },
+            "required": true,
+            "description": "base64url(SHA-256(verifier)). The app makes the verifier (32 random bytes, base64url), keeps it in an httpOnly cookie on its own origin, and later exchanges the handover code with it."
           }
         ],
         "responses": {
@@ -357,7 +368,7 @@
       "get": {
         "operationId": "completeOAuth",
         "summary": "OAuth redirect target (Google)",
-        "description": "Handles the Google OAuth callback.",
+        "description": "Handles the Google OAuth callback and redirects to `<app>/auth/callback?code=<one-time code>&returnPath=…`. No session token is put in any URL; the app exchanges the code at POST /v1/auth/handover. Errors redirect to the app’s sign-in page with `error`.",
         "tags": [
           "Auth"
         ],
@@ -446,6 +457,86 @@
           },
           "422": {
             "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/handover": {
+      "post": {
+        "operationId": "exchangeAuthHandover",
+        "summary": "Exchange a sign-in handover code for a session (app servers)",
+        "description": "After Google sign-in the browser lands on `<app>/auth/callback?code=…&returnPath=…`. The app’s server posts that `code` with the `verifier` whose base64url(SHA-256) it sent as `handoverChallenge` to getOAuthURL, and sets the returned token as its own session cookie.\n\nA code works once, for two minutes, with that verifier only (five wrong tries burn it), and only while the user is active. Every failure is the same 400 AUTH_CHALLENGE_INVALID. No cookie is set; call it server-side, without an Origin header.",
+        "tags": [
+          "Auth"
+        ],
+        "security": [],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "The `code` from /auth/callback"
+                  },
+                  "verifier": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "description": "The verifier behind handoverChallenge"
+                  }
+                },
+                "required": [
+                  "code",
+                  "verifier"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandoverResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error codes: AUTH_CHALLENGE_INVALID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Error codes: RATE_LIMITED",
             "content": {
               "application/json": {
                 "schema": {
@@ -6599,6 +6690,27 @@
         ],
         "additionalProperties": false,
         "description": "Error body (§13)"
+      },
+      "HandoverResult": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Session token; set it as the app’s session cookie"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
+        ],
+        "additionalProperties": false
       },
       "Me": {
         "type": "object",
