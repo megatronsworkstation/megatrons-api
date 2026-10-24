@@ -24,9 +24,35 @@ function returnTarget(path = '/') {
   const origin = env.WEB_ORIGINS.find((o) => new URL(o).origin === url.origin);
   if (!origin) throw new AppError('FORBIDDEN', 'Return URL origin is not allowed.');
   let finalPath = url.pathname + url.search;
+  // The staff app passes its own handover route (https://<admin>/auth/callback?returnPath=/today).
+  // The token is always delivered to /auth/callback on that origin, so keep only the inner path.
+  if (url.pathname === '/auth/callback') {
+    const inner = url.searchParams.get('returnPath') ?? '/';
+    const safe =
+      inner.startsWith('/') &&
+      !inner.startsWith('//') &&
+      !inner.startsWith('/auth/callback') &&
+      ![...inner].some((c) => c === '\\' || c.charCodeAt(0) < 32);
+    finalPath = safe ? inner : '/';
+  }
   if (finalPath === '/')
     finalPath = url.origin === new URL(fallback).origin ? '/dashboard' : '/desk';
   return { origin: new URL(origin).origin, finalPath };
+}
+
+function googleAuthorizeUrl(state: string, verifier: string) {
+  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  for (const [key, value] of Object.entries({
+    client_id: env.GOOGLE_CLIENT_ID!,
+    redirect_uri: `${env.API_URL}/v1/auth/oauth/google/callback`,
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+  }))
+    url.searchParams.set(key, value);
+  return url.toString();
 }
 
 export async function startGoogle(ctx: Context) {
@@ -40,8 +66,6 @@ export async function startGoogle(ctx: Context) {
   const path = ctx.query.returnPath ?? '/';
   returnTarget(path);
   const state = crypto.randomBytes(32).toString('base64url');
-  const binding = crypto.randomBytes(32).toString('base64url');
-  const verifier = crypto.randomBytes(32).toString('base64url');
   await getDb()
     .insert(oauthStates)
     .values({
@@ -49,30 +73,58 @@ export async function startGoogle(ctx: Context) {
       provider: 'GOOGLE',
       intent: ctx.query.intent,
       userId: ctx.query.intent === 'LINK' ? ctx.auth!.user.id : null,
-      codeVerifier: verifier,
-      nonce: keyedHash('oauth-browser', binding),
+      codeVerifier: crypto.randomBytes(32).toString('base64url'),
       returnPath: path,
       expiresAt: new Date(Date.now() + 10 * 60_000),
     });
-  ctx.res.cookie(browserCookie, binding, { ...cookieOptions, maxAge: 10 * 60_000 });
-  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-  for (const [key, value] of Object.entries({
-    client_id: env.GOOGLE_CLIENT_ID,
-    redirect_uri: `${env.API_URL}/v1/auth/oauth/google/callback`,
-    response_type: 'code',
-    scope: 'openid email profile',
-    state,
-    code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'),
-    code_challenge_method: 'S256',
-  }))
-    url.searchParams.set(key, value);
+  // The apps call this through their own /api proxy, but Google returns to API_URL. A cookie set
+  // here would land on the app's origin and never reach the callback, so the browser first
+  // passes through API_URL, which binds the state to a cookie on the callback's origin.
+  const url = new URL(`${env.API_URL}/v1/auth/oauth/google/authorize`);
+  url.searchParams.set('state', state);
   return { url: url.toString() };
+}
+
+/** Top-level navigation on API_URL: bind the state to this browser, then go to Google. */
+export async function authorizeGoogle(ctx: Context) {
+  if (ctx.params.provider !== 'google') throw notImplemented('Apple sign-in');
+  const binding = crypto.randomBytes(32).toString('base64url');
+  // Binds once: a state link handed to another browser cannot be re-bound.
+  const [state] = ctx.query.state
+    ? await getDb()
+        .update(oauthStates)
+        .set({ nonce: keyedHash('oauth-browser', binding) })
+        .where(
+          and(
+            eq(oauthStates.stateHash, keyedHash('oauth-state', ctx.query.state)),
+            eq(oauthStates.provider, 'GOOGLE'),
+            isNull(oauthStates.nonce),
+            isNull(oauthStates.consumedAt),
+            gt(oauthStates.expiresAt, new Date()),
+          ),
+        )
+        .returning()
+    : [];
+  ctx.res.setHeader('Cache-Control', 'no-store');
+  ctx.res.setHeader('Referrer-Policy', 'no-referrer');
+  if (!state || !env.GOOGLE_CLIENT_ID) {
+    const target = returnTarget(state?.returnPath);
+    const path = target.origin === new URL(env.WEB_ORIGINS[0]!).origin ? '/sign-in' : '/login';
+    const code = state ? 'oauth_not_configured' : 'invalid_state';
+    return ctx.res.redirect(`${target.origin}${path}?error=${code}`);
+  }
+  ctx.res.cookie(browserCookie, binding, {
+    ...cookieOptions,
+    maxAge: Math.max(0, state.expiresAt.getTime() - Date.now()),
+  });
+  ctx.res.redirect(googleAuthorizeUrl(ctx.query.state!, state.codeVerifier!));
 }
 
 const UserInfo = z.object({
   id: z.string().min(1),
   email: z.email(),
   verified_email: z.literal(true),
+  name: z.string().trim().max(120).optional(),
 });
 
 export async function completeGoogle(ctx: Context) {
@@ -155,13 +207,25 @@ export async function completeGoogle(ctx: Context) {
           'The verified identity must belong to the signed-in account.',
         );
       }
+      const isBootstrapAdmin =
+        !!env.BOOTSTRAP_ADMIN_EMAIL && email === normalizeEmail(env.BOOTSTRAP_ADMIN_EMAIL);
       let user = existing;
       if (!user)
         [user] = await tx
           .insert(users)
-          .values({ email: info.email, emailNormalized: email, emailVerifiedAt: new Date() })
+          .values({
+            email: info.email,
+            emailNormalized: email,
+            emailVerifiedAt: new Date(),
+            name: info.name || (isBootstrapAdmin ? (env.BOOTSTRAP_ADMIN_NAME ?? 'Admin') : null),
+            type: isBootstrapAdmin ? 'ADMIN' : 'USER',
+          })
           .returning();
       if (user!.status !== 'ACTIVE') throw new AppError('ACCOUNT_INACTIVE', 'Account is inactive.');
+      // BOOTSTRAP_ADMIN_EMAIL is always staff, matched on the verified Google email.
+      if (isBootstrapAdmin && user!.type !== 'ADMIN' && user!.emailNormalized === email) {
+        await tx.update(users).set({ type: 'ADMIN' }).where(eq(users.id, user!.id));
+      }
       if (!user!.emailVerifiedAt && user!.emailNormalized === email) {
         await tx.update(users).set({ emailVerifiedAt: new Date() }).where(eq(users.id, user!.id));
       }

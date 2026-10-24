@@ -31,18 +31,29 @@ afterEach(() => {
   env.GOOGLE_CLIENT_SECRET = undefined;
 });
 afterAll(closeDb);
+const cookiesOf = (res: request.Response) =>
+  (res.headers['set-cookie'] as unknown as string[] | undefined)
+    ?.map((c) => c.split(';')[0])
+    .join('; ') ?? '';
+/** getOAuthURL, then the browser's top-level hop through API_URL that binds the state. */
 async function start(query = {}, headers = {}) {
   const res = await request(app)
     .get('/v1/auth/oauth/google/url')
     .set(headers)
     .query(query)
     .expect(200);
+  const hop = new URL(res.body.url);
+  expect(hop.origin + hop.pathname).toBe(`${env.API_URL}/v1/auth/oauth/google/authorize`);
+  const bound = await request(app)
+    .get(hop.pathname + hop.search)
+    .expect(302);
+  const google = new URL(bound.headers.location!);
+  expect(google.origin).toBe('https://accounts.google.com');
   return {
-    state: new URL(res.body.url).searchParams.get('state')!,
-    cookie:
-      (res.headers['set-cookie'] as unknown as string[] | undefined)
-        ?.map((c) => c.split(';')[0])
-        .join('; ') ?? '',
+    state: google.searchParams.get('state')!,
+    hop: hop.pathname + hop.search,
+    urlCookie: cookiesOf(res),
+    cookie: cookiesOf(bound),
   };
 }
 function callback(state: string, cookie: string) {
@@ -103,6 +114,76 @@ describe('Google callback using mocked provider responses', () => {
     );
     expect(successes).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('sets no cookie through the app proxy and binds each state on API_URL once', async () => {
+    const flow = await start();
+    expect(flow.urlCookie).toBe('');
+    expect(flow.cookie).toMatch(/^mg_oauth=/);
+    const again = await request(app).get(flow.hop).expect(302);
+    expect(again.headers.location).toBe('http://localhost:3000/sign-in?error=invalid_state');
+    expect(again.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('returns the staff app to its own handover route with the inner path', async () => {
+    const flow = await start({
+      returnPath: 'http://localhost:3001/auth/callback?returnPath=%2Ftoday',
+    });
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    const target = new URL(res.headers.location!);
+    expect(target.origin).toBe('http://localhost:3001');
+    expect(target.pathname).toBe('/auth/callback');
+    expect(target.searchParams.get('returnPath')).toBe('/today');
+    expect(target.searchParams.get('token')).toBeTruthy();
+  });
+
+  it.each([
+    ['an unsafe inner path', 'http://localhost:3001/auth/callback?returnPath=%2F%2Fevil.example'],
+    ['no inner path', 'http://localhost:3001/auth/callback'],
+  ])('sends the staff app to its default page for %s', async (_label, returnPath) => {
+    const flow = await start({ returnPath });
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    expect(new URL(res.headers.location!).searchParams.get('returnPath')).toBe('/desk');
+  });
+
+  it('makes BOOTSTRAP_ADMIN_EMAIL staff on first sign-in and on later sign-ins', async () => {
+    const email = `${crypto.randomUUID()}@test.local`;
+    env.BOOTSTRAP_ADMIN_EMAIL = email;
+    try {
+      const existing = await createUser({ email, emailNormalized: email });
+      fetchMock
+        .mockReset()
+        .mockResolvedValueOnce(Response.json({ access_token: 'test-token' }))
+        .mockResolvedValueOnce(
+          Response.json({ id: crypto.randomUUID(), email, verified_email: true, name: 'Owner' }),
+        );
+      const flow = await start();
+      const res = await callback(flow.state, flow.cookie).expect(302);
+      const token = new URL(res.headers.location!).searchParams.get('token');
+      const me = await request(app).get('/v1/me').set('Cookie', `mg_session=${token}`).expect(200);
+      expect(me.body).toMatchObject({ id: existing.id, role: 'ADMIN' });
+    } finally {
+      env.BOOTSTRAP_ADMIN_EMAIL = undefined;
+    }
+  });
+
+  it('names new customers from their Google profile', async () => {
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(Response.json({ access_token: 'test-token' }))
+      .mockResolvedValueOnce(
+        Response.json({
+          id: crypto.randomUUID(),
+          email: `${crypto.randomUUID()}@test.local`,
+          verified_email: true,
+          name: 'Ada Obi',
+        }),
+      );
+    const flow = await start();
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    const token = new URL(res.headers.location!).searchParams.get('token');
+    const me = await request(app).get('/v1/me').set('Cookie', `mg_session=${token}`).expect(200);
+    expect(me.body).toMatchObject({ name: 'Ada Obi', role: 'USER' });
   });
 
   it('binds the callback to the browser that started it', async () => {

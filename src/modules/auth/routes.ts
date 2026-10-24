@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { confirmEmailChange } from '../admin/user-service.js';
-import { startGoogle, completeGoogle } from './google.js';
+import { authorizeGoogle, completeGoogle, startGoogle } from './google.js';
 import { getDb } from '../../db/client.js';
 import type { ApiRouter } from '../../http/route.js';
 import { OAuthCallbackQuery, OAuthProviderParams, OAuthUrl, OAuthUrlQuery } from './schemas.js';
@@ -20,6 +20,25 @@ export function registerAuthRoutes(api: ApiRouter) {
     response: { status: 200, description: 'Provider authorization URL', schema: OAuthUrl },
     errors: ['UNAUTHENTICATED'],
     handler: startGoogle,
+  });
+
+  api.route({
+    method: 'get',
+    path: '/auth/oauth/:provider/authorize',
+    operationId: 'authorizeOAuth',
+    summary: 'Bind sign-in to this browser, then redirect to Google',
+    description:
+      'The `url` from getOAuthURL points here. Opened as a top-level navigation on API_URL, it sets a short-lived cookie on the same origin as the callback and redirects to Google. Each state binds once.',
+    tags: ['Auth'],
+    auth: 'public',
+    params: OAuthProviderParams,
+    query: z.object({ state: z.string().max(512).optional() }),
+    response: {
+      status: 302,
+      description: 'Redirect to Google, or to the web app sign-in page with `error`',
+      headers: { Location: 'Google authorization URL' },
+    },
+    handler: authorizeGoogle,
   });
 
   api.route({
