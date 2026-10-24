@@ -88,8 +88,8 @@ results and the boundary between local fixtures and live provider verification.
 ## Receipt storage and queued mail
 
 Apply migrations `0008_complete-main-workflows.sql`, `0009_desk-sales.sql`,
-`0010_receipt-reviews.sql` and `0011_receipt-purge.sql` with `npm run db:migrate` before starting
-this version.
+`0010_receipt-reviews.sql`, `0011_receipt-purge.sql` and `0012_plan-icons.sql` with
+`npm run db:migrate` before starting this version.
 
 `RECEIPT_STORAGE` picks the store: `s3` (any S3-compatible bucket, including Supabase's S3 endpoint)
 or `supabase` (Supabase Storage via supabase-js, with `SUPABASE_URL`, the server-only
@@ -152,3 +152,11 @@ pay for one order only.
 version of orders whose passes all ended more than `olderThanDays` (at least 90) days ago. Pending,
 not-started, running, rejected and cancelled orders are left alone. Rows and metadata stay;
 `purgedAt` is set and download links answer NOT_FOUND. Runs are batched, audited and safe to repeat.
+
+## Plan icons
+
+Each ACTIVE plan has its own icon from `PLAN_ICONS` (`src/modules/catalog/icons.ts`, an enum in
+OpenAPI). A clash returns VALIDATION_ERROR with `fieldErrors['body.icon']` naming the plan that has
+it. Without an icon, a new plan takes the first free one for its kind. Restoring a plan whose icon
+was taken gives it the next free one. Colour still follows the tier. Migration 0012 backfills
+existing plans.

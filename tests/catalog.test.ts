@@ -37,7 +37,12 @@ describe('main catalog lifecycle', () => {
       .set(headers)
       .send({ priceKobo: 120_000 })
       .expect(200);
-    expect(updated.body).toMatchObject({ type: 'VIP', icon: 'star', perks: 'Wifi, Power' });
+    expect(updated.body).toMatchObject({
+      type: 'VIP',
+      icon: created.body.icon,
+      color: '#F59E0B',
+      perks: 'Wifi, Power',
+    });
   });
   it('archives and restores a plan, hiding archived plans from customers', async () => {
     const created = await add().expect(201);

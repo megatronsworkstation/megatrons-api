@@ -85,6 +85,13 @@
       "when": 1792808050634,
       "tag": "0011_receipt-purge",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1792809070235,
+      "tag": "0012_plan-icons",
+      "breakpoints": true
     }
   ]
 }

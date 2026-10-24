@@ -9,8 +9,12 @@ import {
   PlanStatus,
   Timestamp,
 } from '../../http/schemas.js';
+import { PLAN_ICONS } from './icons.js';
 
-export const PlanIcon = z.string().meta({ id: 'PlanIcon' });
+export const PlanIcon = z.enum(PLAN_ICONS).meta({
+  id: 'PlanIcon',
+  description: 'Lucide icon name. Each ACTIVE plan has its own.',
+});
 export const PlanColor = z
   .string()
   .regex(/^#[0-9A-Fa-f]{6}$/, 'Expected #RRGGBB')
@@ -69,6 +73,10 @@ const PlanFields = z.object({
   priceKobo: Kobo,
   durationValue: z.int().positive().max(366),
   durationUnit: DurationUnit,
+  icon: PlanIcon.optional().meta({
+    description:
+      'Must not be used by another ACTIVE plan. Omitted on create: the first free icon for the plan kind.',
+  }),
   dayCountingMode: z.literal('ATTENDANCE_DAYS').nullable().optional().meta({
     description:
       'Required for multi-day plans. Passes count only the days the customer comes in, so ATTENDANCE_DAYS is the only value; CONSECUTIVE_DAYS is no longer accepted.',

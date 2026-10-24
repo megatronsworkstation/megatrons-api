@@ -2906,6 +2906,10 @@
                   "durationUnit": {
                     "$ref": "#/components/schemas/DurationUnit"
                   },
+                  "icon": {
+                    "description": "Must not be used by another ACTIVE plan. Omitted on create: the first free icon for the plan kind.",
+                    "$ref": "#/components/schemas/PlanIcon"
+                  },
                   "dayCountingMode": {
                     "description": "Required for multi-day plans. Passes count only the days the customer comes in, so ATTENDANCE_DAYS is the only value; CONSECUTIVE_DAYS is no longer accepted.",
                     "anyOf": [
@@ -3127,6 +3131,10 @@
                   },
                   "durationUnit": {
                     "$ref": "#/components/schemas/DurationUnit"
+                  },
+                  "icon": {
+                    "description": "Must not be used by another ACTIVE plan. Omitted on create: the first free icon for the plan kind.",
+                    "$ref": "#/components/schemas/PlanIcon"
                   },
                   "dayCountingMode": {
                     "description": "Required for multi-day plans. Passes count only the days the customer comes in, so ATTENDANCE_DAYS is the only value; CONSECUTIVE_DAYS is no longer accepted.",
@@ -5946,6 +5954,44 @@
           "ARCHIVED"
         ]
       },
+      "PlanIcon": {
+        "type": "string",
+        "enum": [
+          "clock",
+          "timer",
+          "hourglass",
+          "sun",
+          "sunrise",
+          "sunset",
+          "moon",
+          "calendar",
+          "calendar-days",
+          "calendar-range",
+          "calendar-check",
+          "calendar-heart",
+          "crown",
+          "gem",
+          "star",
+          "sparkles",
+          "rocket",
+          "briefcase",
+          "laptop",
+          "monitor",
+          "coffee",
+          "users",
+          "presentation",
+          "door-open",
+          "armchair",
+          "lock",
+          "key-round",
+          "zap",
+          "leaf",
+          "building-2",
+          "mic",
+          "headphones"
+        ],
+        "description": "Lucide icon name. Each ACTIVE plan has its own."
+      },
       "DeskSaleBody": {
         "type": "object",
         "properties": {
@@ -6715,9 +6761,6 @@
           "accessSummary"
         ],
         "additionalProperties": false
-      },
-      "PlanIcon": {
-        "type": "string"
       },
       "DayCountingMode": {
         "type": "string",

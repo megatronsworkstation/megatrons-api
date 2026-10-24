@@ -46,7 +46,7 @@ async function seedSamples() {
     },
     {
       title: '4 Hours',
-      icon: 'clock',
+      icon: 'timer',
       color: '#2563EB',
       priceKobo: 300000,
       durationValue: 4,
@@ -66,7 +66,7 @@ async function seedSamples() {
     },
     {
       title: 'Weekly (7 days)',
-      icon: 'calendar-week',
+      icon: 'calendar-range',
       color: '#10B981',
       priceKobo: 2250000,
       durationValue: 7,
@@ -86,7 +86,7 @@ async function seedSamples() {
     },
     {
       title: 'VIP 4 Hours',
-      icon: 'star',
+      icon: 'crown',
       color: '#8B5CF6',
       priceKobo: 600000,
       durationValue: 4,
@@ -96,7 +96,7 @@ async function seedSamples() {
     },
     {
       title: 'VIP Daily Unlimited',
-      icon: 'star',
+      icon: 'gem',
       color: '#8B5CF6',
       priceKobo: 900000,
       durationValue: 1,
@@ -116,7 +116,7 @@ async function seedSamples() {
     },
     {
       title: 'VIP Monthly Resident',
-      icon: 'star',
+      icon: 'sparkles',
       color: '#8B5CF6',
       priceKobo: 15000000,
       durationValue: 30,
@@ -126,7 +126,7 @@ async function seedSamples() {
     },
     {
       title: '30-Capacity Conference Hall',
-      icon: 'users',
+      icon: 'presentation',
       color: '#10B981',
       priceKobo: 5000000,
       durationValue: 1,
