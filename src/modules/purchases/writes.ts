@@ -18,7 +18,7 @@ import {
 import { sha256Hex } from '../../lib/crypto.js';
 import { AppError } from '../../lib/errors.js';
 import { runIdempotent } from '../../lib/idempotency.js';
-import { emitAdminEvent } from '../admin/events.js';
+import { emitAdminEvent, emitCustomerEvent } from '../../lib/events.js';
 import { CheckoutBody, PurchaseDetail, AdminPurchaseDetail } from './schemas.js';
 
 // Leave headroom below Vercel's request body limit for the multipart envelope.
@@ -160,7 +160,11 @@ export async function purchaseDetail(db: Executor, p: typeof purchaseSessions.$i
       ),
     );
   const [session] = await db
-    .select({ id: usageSessions.id })
+    .select({
+      id: usageSessions.id,
+      status: usageSessions.status,
+      expiresAt: usageSessions.expiresAt,
+    })
     .from(usageSessions)
     .where(eq(usageSessions.purchaseSessionId, p.id));
   let latest = receipts.find((r) => r.id === p.latestReceiptId);
@@ -178,11 +182,17 @@ export async function purchaseDetail(db: Executor, p: typeof purchaseSessions.$i
     expectedAmountKobo: p.expectedAmountKobo,
     currency: p.currency,
     paymentInstructions: p.paymentInstructionSnapshot,
+    paymentReference: p.paymentReference,
     latestReceipt: latest ? receiptMeta(latest) : null,
     submittedAt: p.submittedAt?.toISOString() ?? null,
     reviewedAt: p.reviewedAt?.toISOString() ?? null,
     rejectionReason: p.reviewReason,
     usageSessionId: session?.id ?? null,
+    sessionStatus: session
+      ? session.status === 'ACTIVE' && session.expiresAt && session.expiresAt <= new Date()
+        ? 'EXPIRED'
+        : session.status
+      : null,
     createdAt: p.createdAt.toISOString(),
     receipts: receipts.sort((a, b) => b.version - a.version).map(receiptMeta),
     canUploadReceipt: ['AWAITING_RECEIPT', 'PENDING_VERIFICATION'].includes(p.status),
@@ -338,6 +348,9 @@ export async function checkoutPurchases(ctx: Context) {
       await emitAdminEvent(tx, 'PURCHASE_SUBMITTED', {
         purchaseId: purchases[0]!.id,
         userId: ctx.auth!.user.id,
+        paymentReference: reference,
+        expectedAmountKobo: total,
+        itemsCount: purchases.length,
       });
       return {
         paymentReference: reference,
@@ -438,6 +451,7 @@ export async function uploadReceipt(ctx: Context) {
       await emitAdminEvent(tx, p.submittedAt ? 'RECEIPT_REPLACED' : 'PURCHASE_SUBMITTED', {
         purchaseId: p.id,
         userId: p.userId,
+        paymentReference: p.paymentReference,
       });
       return purchaseDetail(
         tx,
@@ -530,9 +544,23 @@ export async function reviewPurchase(ctx: Context, action: 'verify' | 'reject') 
           .update(users)
           .set({ lastVerifiedPurchaseAt: new Date() })
           .where(eq(users.id, row.userId));
+      const status = action === 'verify' ? 'VERIFIED' : 'REJECTED';
       await emitAdminEvent(tx, action === 'verify' ? 'PURCHASE_VERIFIED' : 'PURCHASE_REJECTED', {
         purchaseId: row.id,
         userId: row.userId,
+        paymentReference: row.paymentReference,
+        status,
+      });
+      await emitCustomerEvent(tx, {
+        userId: row.userId,
+        type: action === 'verify' ? 'PURCHASE_VERIFIED' : 'PURCHASE_REJECTED',
+        payload: {
+          purchaseId: row.id,
+          paymentReference: row.paymentReference,
+          status,
+          planTitle: row.planSnapshot.title,
+          ...(action === 'reject' ? { reason: row.reviewReason } : {}),
+        },
       });
       await recordAdminAction(tx, {
         adminId: ctx.auth!.user.id,

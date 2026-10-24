@@ -11,7 +11,7 @@ import { AppError } from '../../lib/errors.js';
 import { hourlyAccess, openingStatus } from '../../lib/time.js';
 import { runIdempotent } from '../../lib/idempotency.js';
 import type { HandlerContext } from '../../http/route.js';
-import { emitAdminEvent } from '../admin/events.js';
+import { emitAdminEvent, emitCustomerEvent } from '../../lib/events.js';
 
 /** The customer lock serializes every activation for that customer, across purchases. */
 export async function checkInPurchase(
@@ -58,11 +58,8 @@ export async function checkInPurchase(
     }
     if (existing) {
       const plan = existing.planSnapshot;
-      if (
-        plan.durationUnit !== 'DAYS' ||
-        plan.dayCountingMode !== 'ATTENDANCE_DAYS' ||
-        (existing.daysUsed ?? 0) >= plan.durationValue
-      ) {
+      // Every multi-day pass counts visits, including old snapshots saved as CONSECUTIVE_DAYS.
+      if (plan.durationUnit !== 'DAYS' || (existing.daysUsed ?? 0) >= plan.durationValue) {
         throw new AppError('SESSION_EXPIRED', 'No attendance days remain.');
       }
       const daysUsed = (existing.daysUsed ?? 0) + 1;
@@ -82,6 +79,17 @@ export async function checkInPurchase(
       await emitAdminEvent(tx, 'CHECK_IN_RECORDED', {
         usageSessionId: existing.id,
         userId: p.userId,
+      });
+      await emitCustomerEvent(tx, {
+        userId: p.userId,
+        type: 'CHECK_IN_RECORDED',
+        payload: {
+          sessionId: existing.id,
+          purchaseId: p.id,
+          daysUsed,
+          daysTotal: plan.durationValue,
+          planTitle: plan.title,
+        },
       });
       return { success: true, session: session! };
     }
@@ -158,6 +166,18 @@ export async function checkInPurchase(
       usageSessionId: session!.id,
       userId: p.userId,
     });
+    await emitCustomerEvent(tx, {
+      userId: p.userId,
+      type: 'SESSION_STARTED',
+      payload: {
+        sessionId: session!.id,
+        purchaseId: p.id,
+        status: 'ACTIVE',
+        startedAt: now.toISOString(),
+        expiresAt: expiresAt?.toISOString() ?? null,
+        planTitle: plan.title,
+      },
+    });
     return { success: true, session: session! };
   };
   return transaction ? activate(transaction) : getDb().transaction(activate);
@@ -189,18 +209,24 @@ export async function terminateSession(
           .for('update');
         if (current!.status !== 'ACTIVE')
           throw new AppError('INVALID_STATE', 'Session is not active.');
+        const reason = ctx.body.reason ?? 'Checked out by front desk';
         await tx
           .update(usageSessions)
           .set({
             status: 'TERMINATED',
             terminatedAt: new Date(),
             terminatedBy: ctx.auth!.user.id,
-            terminationReason: ctx.body.reason ?? 'Checked out by front desk',
+            terminationReason: reason,
           })
           .where(eq(usageSessions.id, session.id));
         await emitAdminEvent(tx, 'SESSION_TERMINATED', {
           usageSessionId: session.id,
           userId: session.userId,
+        });
+        await emitCustomerEvent(tx, {
+          userId: session.userId,
+          type: 'SESSION_TERMINATED',
+          payload: { sessionId: session.id, status: 'TERMINATED', reason },
         });
         return { status: 200, body: { success: true } };
       },
@@ -305,7 +331,22 @@ export async function confirmCheckIn(ctx: HandlerContext<any, any, any>) {
             targetType: 'purchase',
             targetId: p.id,
           });
-          await emitAdminEvent(tx, 'PURCHASE_VERIFIED', { purchaseId: p.id, userId: p.userId });
+          await emitAdminEvent(tx, 'PURCHASE_VERIFIED', {
+            purchaseId: p.id,
+            userId: p.userId,
+            paymentReference: p.paymentReference,
+            status: 'VERIFIED',
+          });
+          await emitCustomerEvent(tx, {
+            userId: p.userId,
+            type: 'PURCHASE_VERIFIED',
+            payload: {
+              purchaseId: p.id,
+              paymentReference: p.paymentReference,
+              status: 'VERIFIED',
+              planTitle: p.planSnapshot.title,
+            },
+          });
         }
         const result = await checkInPurchase(
           p.id,

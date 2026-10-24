@@ -10,6 +10,7 @@ import {
   PlanSnapshotSchema,
   PurchaseStatus,
   Reason,
+  SessionStatus,
   Timestamp,
   UserRef,
   VoucherStatus,
@@ -55,6 +56,7 @@ export const Purchase = z
     expectedAmountKobo: Kobo,
     currency: Currency,
     paymentInstructions: PaymentInstructions,
+    paymentReference: z.string(),
     latestReceipt: ReceiptMeta.nullable(),
     submittedAt: Timestamp.nullable(),
     reviewedAt: Timestamp.nullable(),
@@ -63,7 +65,9 @@ export const Purchase = z
       .nullable()
       .meta({ description: 'Customer-facing reason when REJECTED or CANCELLED' }),
     usageSessionId: Id.nullable(),
-    sessionStatus: z.string().nullable().optional(),
+    sessionStatus: SessionStatus.nullable()
+      .optional()
+      .meta({ description: 'Effective status of the pass started from this purchase' }),
     createdAt: Timestamp,
   })
   .meta({ id: 'Purchase' });
@@ -132,7 +136,6 @@ export const AdminPurchase = Purchase.extend({
   paymentReference: z.string(),
   latestReceipt: AdminReceiptMeta.nullable(),
   hasDuplicateReceipt: z.boolean(),
-  receiptImageUrl: z.string().nullable().optional(),
 }).meta({ id: 'AdminPurchase' });
 
 export const PurchaseReview = z

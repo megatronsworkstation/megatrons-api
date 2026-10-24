@@ -105,7 +105,6 @@ export async function listOrders(query: typeof AdminListPurchasesQuery._output) 
       paymentInstructions: { ...detail.paymentInstructions, amountKobo: amount },
       latestReceipt: detail.latestReceipt,
       hasDuplicateReceipt: detail.hasDuplicateReceipt,
-      receiptImageUrl: null,
     });
   }
   return { items, nextCursor: page.nextCursor };

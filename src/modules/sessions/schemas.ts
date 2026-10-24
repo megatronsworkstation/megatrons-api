@@ -75,7 +75,7 @@ export const ActiveSessionResponse = z
     serverNow: Timestamp,
     session: UsageSession.nullable(),
     todayCheckIn: CheckIn.nullable(),
-    unusedVoucherCount: z.int().meta({ description: "For the unused purchase note" }),
+    unusedVoucherCount: z.int().meta({ description: 'For the unused purchase note' }),
   })
   .meta({ id: 'ActiveSessionResponse' });
 
@@ -197,14 +197,9 @@ export const CheckInDetails = z
 export const ConfirmAndCheckInBody = z.object({
   purchaseId: Id,
   reviewedReceiptId: Id.meta({ description: 'Must still be the latest receipt' }),
-  verifiedPaymentReference: z
-    .string()
-    .trim()
-    .min(4)
-    .max(100)
-    .meta({
-      description: 'Bank transaction id of the incoming transfer (not the customer narration)',
-    }),
+  verifiedPaymentReference: z.string().trim().min(4).max(100).meta({
+    description: 'Bank transaction id of the incoming transfer (not the customer narration)',
+  }),
   paymentDestinationId: z.string().meta({ description: 'Config id of the receiving account' }),
   receivedAmountKobo: z.int().positive(),
   acknowledgedShortenedMinutes: z

@@ -9,7 +9,7 @@ import { businessDateRange } from '../../lib/time.js';
 import { keyset, toPage } from '../../lib/pagination.js';
 import { revokeAllAuthSessions } from '../auth/session.js';
 import { enqueue } from '../notifications/service.js';
-import { emitAdminEvent } from './events.js';
+import { emitAdminEvent } from '../../lib/events.js';
 import { AdminUser } from './users.js';
 import type { HandlerContext } from '../../http/route.js';
 

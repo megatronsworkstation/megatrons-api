@@ -238,7 +238,9 @@ export function registerAdminSessionRoutes(api: ApiRouter) {
     method: 'get',
     path: '/sessions',
     operationId: 'listPastSessions',
-    summary: 'Expired and terminated sessions',
+    summary: 'Past and current sessions',
+    description:
+      'Every session, including active ones. Narrow with `status` (ACTIVE, EXPIRED or TERMINATED).',
     tags,
     auth: 'admin',
     query: AdminListPastSessionsQuery,

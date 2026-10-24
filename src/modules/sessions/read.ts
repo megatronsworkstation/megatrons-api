@@ -1,8 +1,14 @@
-import { and, eq, gte, lt, ne, or, ilike, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, or, ilike, sql } from 'drizzle-orm';
 import { getDb, type Executor } from '../../db/client.js';
 import { checkIns, purchaseSessions, usageSessions, users } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
-import { businessDate, businessDateRange, hourlyAccess, openingStatus } from '../../lib/time.js';
+import {
+  businessDate,
+  businessDateRange,
+  hourlyAccess,
+  hoursFor,
+  openingStatus,
+} from '../../lib/time.js';
 import { config } from '../../config/index.js';
 import { keyset, toPage } from '../../lib/pagination.js';
 import { findPurchase } from '../purchases/read.js';
@@ -34,6 +40,7 @@ export async function sessionView(
     .where(and(eq(checkIns.usageSessionId, s.id), eq(checkIns.businessDate, businessDate(now))));
   const p = s.planSnapshot;
   const deadline = today?.accessEndsAt ?? s.expiresAt;
+  const closing = today?.closingAt ?? hoursFor(businessDate(now), config.schedule)?.closesAt;
   const effectiveStatus =
     s.status === 'ACTIVE' && s.expiresAt && now >= s.expiresAt ? 'EXPIRED' : s.status;
   return UsageSession.parse({
@@ -45,14 +52,17 @@ export async function sessionView(
     startedAt: s.startedAt.toISOString(),
     expiresAt: s.expiresAt?.toISOString() ?? null,
     currentAccessEndsAt: deadline?.toISOString() ?? null,
+    todayClosingAt: closing?.toISOString() ?? null,
     terminatedAt: s.terminatedAt?.toISOString() ?? null,
     progress: {
+      // Multi-day passes count only the days the customer comes in, whatever older
+      // plan snapshots stored as dayCountingMode.
       kind:
         p.durationUnit === 'HOURS'
           ? 'HOURLY'
           : p.durationValue === 1
             ? 'SINGLE_DAY'
-            : p.dayCountingMode,
+            : 'ATTENDANCE_DAYS',
       daysUsed: s.daysUsed,
       daysTotal: p.durationUnit === 'DAYS' ? p.durationValue : null,
       daysRemaining:
@@ -72,7 +82,19 @@ export async function adminSession(id: string, db: Executor = getDb(), detail = 
   const [s] = await db.select().from(usageSessions).where(eq(usageSessions.id, id));
   if (!s) throw new AppError('NOT_FOUND', 'Session not found.');
   const [u] = await db.select().from(users).where(eq(users.id, s.userId));
-  const view = { ...(await sessionView(s, db)), customer: userRef(u!) };
+  const [lastVisit] = await db
+    .select({ name: users.name, email: users.email })
+    .from(checkIns)
+    .innerJoin(users, eq(users.id, checkIns.checkedInBy))
+    .where(eq(checkIns.usageSessionId, s.id))
+    .orderBy(desc(checkIns.checkedInAt))
+    .limit(1);
+  const view = {
+    ...(await sessionView(s, db)),
+    customer: userRef(u!),
+    // Staff member who recorded the latest visit.
+    authorizedBy: lastVisit ? (lastVisit.name ?? lastVisit.email) : undefined,
+  };
   if (!detail) return view;
   const p = await findPurchase(s.purchaseSessionId, undefined, db);
   const [reviewer] = p.reviewedBy
@@ -124,11 +146,8 @@ export async function listSessions(query: any, mode: 'active' | 'past' | 'mine',
       and(
         pg.where,
         userId || query.userId ? eq(usageSessions.userId, userId ?? query.userId) : undefined,
-        mode === 'active'
-          ? eq(effective, 'ACTIVE')
-          : mode === 'past'
-            ? ne(effective, 'ACTIVE')
-            : undefined,
+        // 'past' is the staff history list: every session unless `status` narrows it.
+        mode === 'active' ? eq(effective, 'ACTIVE') : undefined,
         query.status ? eq(effective, query.status) : undefined,
         query.planId ? eq(purchaseSessions.planId, query.planId) : undefined,
         query.search

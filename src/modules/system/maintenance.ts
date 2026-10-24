@@ -3,6 +3,7 @@ import { getDb } from '../../db/client.js';
 import {
   adminEvents,
   authSessions,
+  customerEvents,
   oauthStates,
   pendingEmailChanges,
   rateLimits,
@@ -13,7 +14,7 @@ import {
   usageSessions,
 } from '../../db/schema/index.js';
 import { receiptStorage } from '../../lib/storage.js';
-import { emitAdminEvent } from '../admin/events.js';
+import { emitAdminEvent, emitCustomerEvent } from '../../lib/events.js';
 import { drainNotifications } from '../notifications/service.js';
 
 export async function runMaintenance() {
@@ -32,6 +33,11 @@ export async function runMaintenance() {
     for (const s of rows) {
       await tx.update(usageSessions).set({ status: 'EXPIRED' }).where(eq(usageSessions.id, s.id));
       await emitAdminEvent(tx, 'SESSION_EXPIRED', { usageSessionId: s.id, userId: s.userId });
+      await emitCustomerEvent(tx, {
+        userId: s.userId,
+        type: 'SESSION_EXPIRED',
+        payload: { sessionId: s.id, status: 'EXPIRED' },
+      });
       sessionsExpired++;
     }
   });
@@ -48,6 +54,9 @@ export async function runMaintenance() {
   await db
     .delete(adminEvents)
     .where(lt(adminEvents.createdAt, new Date(now.getTime() - 7 * 86_400_000)));
+  await db
+    .delete(customerEvents)
+    .where(lt(customerEvents.createdAt, new Date(now.getTime() - 7 * 86_400_000)));
   const candidates = await db
     .select()
     .from(receiptObjects)
