@@ -91,6 +91,30 @@ export const CheckoutBody = z.object({
     .max(100),
 });
 
+const ReceiptFile = z.string().meta({
+  format: 'binary',
+  description: 'JPEG, PNG or PDF, at most 4 MiB. The declared type must match the file content.',
+});
+
+export const CheckoutForm = z
+  .object({
+    receipt: ReceiptFile,
+    items: z.string().meta({
+      description: 'JSON array of `{ planId, quantity }`, 1 to 100 passes in total',
+      example: '[{"planId":"0192…","quantity":2}]',
+    }),
+    paymentReference: z
+      .string()
+      .max(100)
+      .optional()
+      .meta({
+        description: 'Reference the customer used on the transfer. Generated when omitted.',
+      }),
+  })
+  .meta({ id: 'CheckoutForm' });
+
+export const ReceiptForm = z.object({ receipt: ReceiptFile }).meta({ id: 'ReceiptForm' });
+
 export const CheckoutResult = z.object({
   paymentReference: z.string(),
   totalAmountKobo: Kobo,

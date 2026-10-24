@@ -3,6 +3,8 @@ import {
   PutObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
+  NotFound,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '../config/env.js';
@@ -54,6 +56,17 @@ export class ReceiptStorage {
     const client = this.client();
     const safe = (filename ?? 'receipt').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100);
     try {
+      // Receipts created before storage existed have a key but no object.
+      try {
+        await client.send(new HeadObjectCommand({ Bucket: env.S3_BUCKET, Key: key }));
+      } catch (error) {
+        if (error instanceof NotFound)
+          throw new AppError(
+            'NOT_FOUND',
+            'The receipt file was never stored. Ask the customer to upload it again.',
+          );
+        throw new AppError('INTERNAL_ERROR', 'Receipt storage is unavailable. Please retry.');
+      }
       const seconds = Math.min(config.uploads.downloadUrlTtlSeconds, 900);
       const url = await getSignedUrl(
         client,

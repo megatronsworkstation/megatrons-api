@@ -53,6 +53,8 @@ export interface RouteDef<
   params?: P;
   query?: Q;
   body?: B;
+  /** Documents a multipart/form-data body. Docs only: the handler parses the form itself. */
+  multipartBody?: z.ZodObject<z.ZodRawShape>;
   response: {
     status: number;
     description: string;
@@ -182,7 +184,8 @@ export class ApiRouter {
     const openApiPath = this.docsPrefix + def.path.replace(/:([A-Za-z_]+)/g, '{$1}');
 
     const errorCodes = new Set<ErrorCode>(def.errors ?? []);
-    if (def.params || def.query || def.body || def.idempotent) errorCodes.add('VALIDATION_ERROR');
+    if (def.params || def.query || def.body || def.multipartBody || def.idempotent)
+      errorCodes.add('VALIDATION_ERROR');
     if (def.auth === 'user' || def.auth === 'admin') {
       errorCodes.add('UNAUTHENTICATED');
       errorCodes.add('ACCOUNT_INACTIVE');
@@ -264,7 +267,14 @@ export class ApiRouter {
       },
       ...(def.body
         ? { requestBody: { required: true, content: { 'application/json': { schema: def.body } } } }
-        : {}),
+        : def.multipartBody
+          ? {
+              requestBody: {
+                required: true,
+                content: { 'multipart/form-data': { schema: def.multipartBody } },
+              },
+            }
+          : {}),
       responses,
     };
 

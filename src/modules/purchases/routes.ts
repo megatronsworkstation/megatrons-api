@@ -7,10 +7,12 @@ import {
   AdminListPurchasesQuery,
   AdminPurchase,
   AdminPurchaseDetail,
+  CheckoutForm,
   CheckoutResult,
   ListMyPurchasesQuery,
   Purchase,
   PurchaseDetail,
+  ReceiptForm,
   ReceiptParams,
   RejectPurchaseBody,
   SignedUrl,
@@ -51,6 +53,7 @@ export function registerPurchaseRoutes(api: ApiRouter) {
     tags,
     auth: 'user',
     idempotent: true,
+    multipartBody: CheckoutForm,
     response: {
       status: 201,
       description: 'Checkout order created with receipt (PENDING_VERIFICATION)',
@@ -79,7 +82,7 @@ export function registerPurchaseRoutes(api: ApiRouter) {
     auth: 'user',
     idempotent: true,
     params: IdParams,
-    // Note: Zod OpenAPI extensions are often used here but we omit standard `body` since express-multer handles it.
+    multipartBody: ReceiptForm,
     response: {
       status: 201,
       description: 'Receipt stored',

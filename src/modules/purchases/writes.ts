@@ -25,6 +25,26 @@ import { CheckoutBody, PurchaseDetail, AdminPurchaseDetail } from './schemas.js'
 export const RECEIPT_MAX_BYTES = Math.min(config.uploads.maxBytes, 4 * 1024 * 1024);
 type Context = HandlerContext<any, any, any>;
 
+/** The customer app sends `receipt`; `file` is accepted too. Exactly one file per request. */
+export const RECEIPT_FIELDS = ['receipt', 'file'] as const;
+
+const RECEIPT_TYPES = ['image/jpeg', 'image/png', 'application/pdf'] as const;
+const SIGNATURES: Array<{ type: (typeof RECEIPT_TYPES)[number]; magic: Buffer }> = [
+  { type: 'image/png', magic: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
+  { type: 'image/jpeg', magic: Buffer.from([0xff, 0xd8, 0xff]) },
+  { type: 'application/pdf', magic: Buffer.from('%PDF-') },
+];
+/** Declared types some browsers send for the same formats. */
+const TYPE_ALIASES: Record<string, string> = {
+  'image/jpg': 'image/jpeg',
+  'image/pjpeg': 'image/jpeg',
+};
+
+/** Content type from the file's leading bytes, or null for anything else. */
+export function sniffReceiptType(bytes: Buffer) {
+  return SIGNATURES.find((s) => bytes.subarray(0, s.magic.length).equals(s.magic))?.type ?? null;
+}
+
 async function fileInput(ctx: Context) {
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -34,34 +54,26 @@ async function fileInput(ctx: Context) {
       fields: 2,
       fieldSize: 100_000,
     },
-  }).single('file');
+  }).fields(RECEIPT_FIELDS.map((name) => ({ name, maxCount: 1 })));
   await new Promise<void>((resolve, reject) =>
     upload(ctx.req, ctx.res, (error) => {
-      if (error)
-        reject(
-          new AppError(
-            error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE'
-              ? 'PAYLOAD_TOO_LARGE'
-              : 'VALIDATION_ERROR',
-            'Invalid receipt upload.',
-          ),
-        );
-      else resolve();
+      if (!error) return resolve();
+      if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+        const mib = (RECEIPT_MAX_BYTES / 1024 / 1024).toFixed(0);
+        return reject(new AppError('PAYLOAD_TOO_LARGE', `Receipt must be ${mib} MB or smaller.`));
+      }
+      reject(new AppError('VALIDATION_ERROR', 'Invalid receipt upload.'));
     }),
   );
-  const file = ctx.req.file;
+  const files = ctx.req.files as Record<string, Express.Multer.File[] | undefined> | undefined;
+  const file = RECEIPT_FIELDS.map((name) => files?.[name]?.[0]).find(Boolean);
   if (!file?.buffer.length) throw new AppError('VALIDATION_ERROR', 'A receipt file is required.');
-  const bytes = file.buffer;
-  const type = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-    ? 'image/png'
-    : bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
-      ? 'image/jpeg'
-      : bytes.subarray(0, 5).toString() === '%PDF-'
-        ? 'application/pdf'
-        : null;
-  if (!type || type !== file.mimetype)
+  const declared = TYPE_ALIASES[file.mimetype] ?? file.mimetype;
+  const type = sniffReceiptType(file.buffer);
+  // The declared type and the bytes must agree, and the type must be allowed in config.
+  if (!type || type !== declared || !config.uploads.allowedTypes.includes(type))
     throw new AppError('VALIDATION_ERROR', 'Receipt content must match its JPEG, PNG or PDF type.');
-  return { file, type, checksum: sha256Hex(bytes) };
+  return { file, type, checksum: sha256Hex(file.buffer) };
 }
 
 function requireProfile(ctx: Context) {
