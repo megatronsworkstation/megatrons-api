@@ -84,10 +84,19 @@ export const purchaseReceipts = pgTable(
       .notNull()
       .references(() => users.id),
     uploadedAt: tsz('uploaded_at').notNull().defaultNow(),
+    /** Outcome of the staff review of this version. Kept when the customer sends a new one. */
+    reviewOutcome: text('review_outcome'),
+    reviewReason: text('review_reason'),
+    reviewedBy: uuid('reviewed_by').references(() => users.id),
+    reviewedAt: tsz('reviewed_at'),
   },
   (t) => [
     index('purchase_receipts_version_idx').on(t.purchaseSessionId, t.version),
     index('purchase_receipts_checksum_idx').on(t.checksum),
+    check(
+      'purchase_receipts_review_outcome',
+      sql`${t.reviewOutcome} is null or ${t.reviewOutcome} in ('VERIFIED', 'REJECTED')`,
+    ),
   ],
 );
 

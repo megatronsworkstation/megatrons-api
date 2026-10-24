@@ -2,6 +2,7 @@ import { enqueue } from '../notifications/service.js';
 import { sql } from 'drizzle-orm';
 import { ordersPaidWith } from '../purchases/payment-reuse.js';
 import { findPurchase } from '../purchases/read.js';
+import { recordReceiptReview } from '../purchases/writes.js';
 import { adminSession, attendance } from './read.js';
 import { recordAdminAction } from '../../lib/audit.js';
 import { and, eq } from 'drizzle-orm';
@@ -332,6 +333,12 @@ export async function confirmCheckIn(ctx: HandlerContext<any, any, any>) {
               .update(purchaseSessions)
               .set({ verifiedAmountKobo: item.expectedAmountKobo })
               .where(eq(purchaseSessions.id, item.id));
+          await recordReceiptReview(tx, current.latestReceiptId, {
+            outcome: 'VERIFIED',
+            reason: null,
+            by: ctx.auth!.user.id,
+            at: new Date(),
+          });
           await tx
             .update(users)
             .set({ lastVerifiedPurchaseAt: new Date() })

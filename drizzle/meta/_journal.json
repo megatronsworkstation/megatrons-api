@@ -71,6 +71,13 @@
       "when": 1792801628694,
       "tag": "0009_desk-sales",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1792806337503,
+      "tag": "0010_receipt-reviews",
+      "breakpoints": true
     }
   ]
 }

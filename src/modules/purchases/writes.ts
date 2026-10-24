@@ -2,7 +2,7 @@ import { enqueue } from '../notifications/service.js';
 import { recordAdminAction } from '../../lib/audit.js';
 import { ordersPaidWith } from './payment-reuse.js';
 import { receiptStorage } from '../../lib/storage.js';
-import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import multer from 'multer';
 import type { HandlerContext } from '../../http/route.js';
 import { config } from '../../config/index.js';
@@ -26,6 +26,32 @@ import { CheckoutBody, PurchaseDetail, AdminPurchaseDetail } from './schemas.js'
 // Leave headroom below Vercel's request body limit for the multipart envelope.
 export const RECEIPT_MAX_BYTES = Math.min(config.uploads.maxBytes, 4 * 1024 * 1024);
 type Context = HandlerContext<any, any, any>;
+
+/** Orders that take a (new) receipt. A rejected order goes back to review; VERIFIED and CANCELLED stay locked. */
+const RECEIPT_OPEN_STATUSES: string[] = ['AWAITING_RECEIPT', 'PENDING_VERIFICATION', 'REJECTED'];
+
+/** Records a staff review on the receipt version it looked at, unless that version has one. */
+export async function recordReceiptReview(
+  db: Executor,
+  receiptId: string | null,
+  review: {
+    outcome: 'VERIFIED' | 'REJECTED';
+    reason: string | null;
+    by: string | null;
+    at: Date | null;
+  },
+) {
+  if (!receiptId) return;
+  await db
+    .update(purchaseReceipts)
+    .set({
+      reviewOutcome: review.outcome,
+      reviewReason: review.reason,
+      reviewedBy: review.by,
+      reviewedAt: review.at,
+    })
+    .where(and(eq(purchaseReceipts.id, receiptId), isNull(purchaseReceipts.reviewOutcome)));
+}
 
 /** The customer app sends `receipt`; `file` is accepted too. Exactly one file per request. */
 export const RECEIPT_FIELDS = ['receipt', 'file'] as const;
@@ -209,7 +235,7 @@ export async function purchaseDetail(db: Executor, p: typeof purchaseSessions.$i
       : null,
     createdAt: p.createdAt.toISOString(),
     receipts: receipts.sort((a, b) => b.version - a.version).map(receiptMeta),
-    canUploadReceipt: ['AWAITING_RECEIPT', 'PENDING_VERIFICATION'].includes(p.status),
+    canUploadReceipt: RECEIPT_OPEN_STATUSES.includes(p.status),
   });
 }
 
@@ -415,10 +441,20 @@ export async function uploadReceipt(ctx: Context) {
         )
         .orderBy(purchaseSessions.id)
         .for('update');
-      if (group.some((row) => !['AWAITING_RECEIPT', 'PENDING_VERIFICATION'].includes(row.status))) {
+      if (group.some((row) => !RECEIPT_OPEN_STATUSES.includes(row.status))) {
         throw new AppError('INVALID_STATE', 'Purchase is not accepting receipts.');
       }
       const current = group.find((row) => row.id === p.id)!;
+      const rejected = current.status === 'REJECTED';
+      if (rejected) {
+        // Keep the rejection on the receipt it was about before the order is cleared for review.
+        await recordReceiptReview(tx, current.reviewedReceiptId ?? current.latestReceiptId, {
+          outcome: 'REJECTED',
+          reason: current.reviewReason,
+          by: current.reviewedBy,
+          at: current.reviewedAt,
+        });
+      }
       const [previous] = current.latestReceiptId
         ? await tx
             .select()
@@ -452,6 +488,10 @@ export async function uploadReceipt(ctx: Context) {
           latestReceiptId: receipt!.id,
           status: 'PENDING_VERIFICATION',
           submittedAt: current.submittedAt ?? new Date(),
+          // A re-upload after rejection starts a fresh review of the whole order.
+          ...(rejected
+            ? { reviewedAt: null, reviewedBy: null, reviewedReceiptId: null, reviewReason: null }
+            : {}),
         })
         .where(
           and(
@@ -568,21 +608,30 @@ export async function reviewPurchase(ctx: Context, action: 'verify' | 'reject') 
           ...(action === 'reject' ? { reason: row.reviewReason } : {}),
         },
       });
+      await recordReceiptReview(tx, current.latestReceiptId, {
+        outcome: status,
+        reason: row.reviewReason,
+        by: ctx.auth!.user.id,
+        at: row.reviewedAt,
+      });
       await recordAdminAction(tx, {
         adminId: ctx.auth!.user.id,
         requestId: ctx.requestId,
         action: action === 'verify' ? 'PURCHASE_VERIFIED' : 'PURCHASE_REJECTED',
         targetType: 'purchase',
         targetId: row.id,
+        reason: row.reviewReason,
+        changes: { receiptId: current.latestReceiptId },
       });
       if (action === 'reject') {
         const [u] = await tx.select().from(users).where(eq(users.id, row.userId));
+        // One email per rejected receipt: a re-uploaded receipt can be rejected again.
         await enqueue(
           tx,
           'PURCHASE_REJECTED',
           row.userId,
           u!.email,
-          `purchase-rejected:${row.id}`,
+          `purchase-rejected:${row.id}:${current.latestReceiptId}`,
           { reason: row.reviewReason },
         );
       }
@@ -623,7 +672,22 @@ export async function adminPurchaseDetail(db: Executor, p: typeof purchaseSessio
           ),
         ),
       );
-    receipts.push({ ...meta, checksum: receipt!.checksum, duplicateOf: duplicates });
+    const [reviewer] = receipt!.reviewedBy
+      ? await db.select().from(users).where(eq(users.id, receipt!.reviewedBy))
+      : [];
+    receipts.push({
+      ...meta,
+      checksum: receipt!.checksum,
+      duplicateOf: duplicates,
+      review: receipt!.reviewOutcome
+        ? {
+            outcome: receipt!.reviewOutcome,
+            reason: receipt!.reviewReason,
+            reviewedBy: reviewer ? ref(reviewer) : null,
+            reviewedAt: receipt!.reviewedAt?.toISOString() ?? null,
+          }
+        : null,
+    });
   }
   const [sale] = await db
     .select({ sale: deskSales, seller: users })

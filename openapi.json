@@ -1125,7 +1125,7 @@
       "post": {
         "operationId": "uploadPlanPurchaseReceipt",
         "summary": "Submit (or replace) the uploaded receipt via multipart/form-data",
-        "description": "Uploads a receipt image directly to the API.\n\nThe first receipt moves the order to PENDING_VERIFICATION. Later receipts add versions across the order.",
+        "description": "Uploads a receipt image directly to the API.\n\nThe first receipt moves the order to PENDING_VERIFICATION. Later receipts add versions across the order.\n\nA REJECTED order takes a new receipt too: the whole order goes back to PENDING_VERIFICATION and the rejection reason is cleared, while the rejection stays on the earlier receipt version (admin `receipts[].review`). VERIFIED and CANCELLED orders are locked.",
         "tags": [
           "Purchases"
         ],
@@ -7823,6 +7823,16 @@
               "additionalProperties": false
             },
             "description": "Other purchases with an identical file. Evidence only; the bank check decides (§5.8)."
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -7836,6 +7846,56 @@
           "duplicateOf"
         ],
         "additionalProperties": false
+      },
+      "ReceiptReview": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "VERIFIED",
+              "REJECTED"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+                "description": "ISO 8601 timestamp (UTC)",
+                "example": "2026-10-02T09:15:00.000Z"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "reason",
+          "reviewedBy",
+          "reviewedAt"
+        ],
+        "additionalProperties": false,
+        "description": "How staff reviewed this receipt version. Kept after the customer sends a new receipt, so earlier rejections stay visible."
       },
       "UserRef": {
         "type": "object",

@@ -77,6 +77,7 @@ export function registerPurchaseRoutes(api: ApiRouter) {
     description: [
       'Uploads a receipt image directly to the API.',
       'The first receipt moves the order to PENDING_VERIFICATION. Later receipts add versions across the order.',
+      'A REJECTED order takes a new receipt too: the whole order goes back to PENDING_VERIFICATION and the rejection reason is cleared, while the rejection stays on the earlier receipt version (admin `receipts[].review`). VERIFIED and CANCELLED orders are locked.',
     ].join('\n\n'),
     tags,
     auth: 'user',

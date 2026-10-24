@@ -29,12 +29,26 @@ export const ReceiptMeta = z
   })
   .meta({ id: 'ReceiptMeta' });
 
+export const ReceiptReview = z
+  .object({
+    outcome: z.enum(['VERIFIED', 'REJECTED']),
+    reason: z.string().nullable(),
+    reviewedBy: UserRef.nullable(),
+    reviewedAt: Timestamp.nullable(),
+  })
+  .meta({
+    id: 'ReceiptReview',
+    description:
+      'How staff reviewed this receipt version. Kept after the customer sends a new receipt, so earlier rejections stay visible.',
+  });
+
 export const AdminReceiptMeta = ReceiptMeta.extend({
   checksum: z.string(),
   duplicateOf: z.array(z.object({ purchaseId: Id, receiptId: Id })).meta({
     description:
       'Other purchases with an identical file. Evidence only; the bank check decides (§5.8).',
   }),
+  review: ReceiptReview.nullable().optional(),
 }).meta({ id: 'AdminReceiptMeta' });
 
 export const VoucherSummary = z

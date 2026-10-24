@@ -87,8 +87,8 @@ results and the boundary between local fixtures and live provider verification.
 
 ## Receipt storage and queued mail
 
-Apply migrations `0008_complete-main-workflows.sql` and `0009_desk-sales.sql` with
-`npm run db:migrate` before starting this version. 0008 is passing-tests' former 0006, renumbered
+Apply migrations `0008_complete-main-workflows.sql`, `0009_desk-sales.sql` and
+`0010_receipt-reviews.sql` with `npm run db:migrate` before starting this version. 0008 is passing-tests' former 0006, renumbered
 to run after main's 0006/0007; it is guarded, so a database that already applied the old file is
 fine. Configure the private bucket with the `S3_*` settings in `.env.example`.
 Keep public access blocked and grant the service identity only object read/write/delete access
@@ -97,6 +97,11 @@ to `receipts/*`. Use HTTPS for deployed storage endpoints. Multipart files are l
 customer app sends) or `file`. JPEG, PNG and PDF signatures are checked against the declared type;
 missing storage configuration or a failed PUT fails the purchase rather than accepting metadata
 without a file. Existing receipts previously created without stored bytes need to be uploaded again.
+
+A rejected order takes a new receipt (`POST /v1/purchases/:id/receipts`): the whole order goes
+back to `PENDING_VERIFICATION` with a new receipt version and the rejection reason is cleared from
+the purchase. Each receipt version keeps the review it got (`receipts[].review` in admin views,
+backfilled by 0010), so earlier rejections stay visible. Verified and cancelled orders are locked.
 
 Receipt download routes check purchase ownership (or admin access) before returning a signed
 attachment URL. Links expire after the configured download TTL, capped at 15 minutes. Treat
