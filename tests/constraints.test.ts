@@ -4,7 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { closeDb, getDb } from '../src/db/client.js';
 import { checkIns, plans, purchaseSessions, usageSessions } from '../src/db/schema/index.js';
 import { uniqueViolation } from '../src/lib/errors.js';
-import { createPurchaseWithVoucher, createUser } from './helpers.js';
+import { createPurchase, createUser } from './helpers.js';
 
 afterAll(closeDb);
 
@@ -22,8 +22,8 @@ describe('database constraints', () => {
   it('allows one ACTIVE usage session per user, but any number of ended ones', async () => {
     const db = getDb();
     const user = await createUser();
-    const a = await createPurchaseWithVoucher(user.id);
-    const b = await createPurchaseWithVoucher(user.id);
+    const a = await createPurchase(user.id);
+    const b = await createPurchase(user.id);
     const base = { userId: user.id, startedAt: new Date(), startBusinessDate: '2026-10-02' };
 
     const [first] = await db
@@ -34,13 +34,11 @@ describe('database constraints', () => {
         planSnapshot: a.snapshot,
       })
       .returning();
-    const second = db
-      .insert(usageSessions)
-      .values({
-        ...base,
-        purchaseSessionId: b.purchase.id,
-        planSnapshot: b.snapshot,
-      });
+    const second = db.insert(usageSessions).values({
+      ...base,
+      purchaseSessionId: b.purchase.id,
+      planSnapshot: b.snapshot,
+    });
     expect(await violation(second)).toBe('usage_sessions_one_active_per_user_uq');
 
     // Expiring the first (as activation does for stale sessions) frees the slot.
@@ -49,20 +47,18 @@ describe('database constraints', () => {
       .set({ status: 'EXPIRED' })
       .where(eq(usageSessions.id, first!.id));
     await expect(
-      db
-        .insert(usageSessions)
-        .values({
-          ...base,
-          purchaseSessionId: b.purchase.id,
-          planSnapshot: b.snapshot,
-        }),
+      db.insert(usageSessions).values({
+        ...base,
+        purchaseSessionId: b.purchase.id,
+        planSnapshot: b.snapshot,
+      }),
     ).resolves.toBeDefined();
   });
 
   it('allows one check-in per session per WAT date', async () => {
     const db = getDb();
     const user = await createUser();
-    const { voucher, purchase, snapshot } = await createPurchaseWithVoucher(user.id);
+    const { purchase, snapshot } = await createPurchase(user.id);
     const [session] = await db
       .insert(usageSessions)
       .values({
@@ -73,7 +69,6 @@ describe('database constraints', () => {
         startBusinessDate: '2026-10-02',
       })
       .returning();
-
     const row = {
       usageSessionId: session!.id,
       businessDate: '2026-10-02',
@@ -89,8 +84,8 @@ describe('database constraints', () => {
   it('allows verified incoming bank payment references across purchases in multi-item checkout', async () => {
     const db = getDb();
     const user = await createUser();
-    const a = await createPurchaseWithVoucher(user.id);
-    const b = await createPurchaseWithVoucher(user.id);
+    const a = await createPurchase(user.id);
+    const b = await createPurchase(user.id);
     const verified = {
       status: 'VERIFIED' as const,
       verifiedPaymentDestinationId: 'primary',
@@ -123,17 +118,15 @@ describe('database constraints', () => {
 
   it('rejects multi-day plans without a day-counting mode', async () => {
     await expect(
-      getDb()
-        .insert(plans)
-        .values({
-          title: 'Bad',
-          normalizedTitle: 'bad-plan-test',
-          icon: 'clock',
-          color: '#000000',
-          priceKobo: 1,
-          durationValue: 7,
-          durationUnit: 'DAYS',
-        }),
+      getDb().insert(plans).values({
+        title: 'Bad',
+        normalizedTitle: 'bad-plan-test',
+        icon: 'clock',
+        color: '#000000',
+        priceKobo: 1,
+        durationValue: 7,
+        durationUnit: 'DAYS',
+      }),
     ).rejects.toThrow();
   });
 });

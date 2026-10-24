@@ -71,13 +71,17 @@ const PlanFields = z.object({
   durationUnit: DurationUnit,
   dayCountingMode: z
     .literal('ATTENDANCE_DAYS')
+    .nullable()
     .optional()
     .meta({ description: 'Required for multi-day plans. v1 supports ATTENDANCE_DAYS only.' }),
 });
 
-const dayRule = (p: { durationUnit?: string; durationValue?: number; dayCountingMode?: string }) =>
-  p.durationUnit !== 'DAYS' || (p.durationValue ?? 1) <= 1 || !!p.dayCountingMode;
-const hourRule = (p: { durationUnit?: string; dayCountingMode?: string }) =>
+const dayRule = (p: {
+  durationUnit?: string;
+  durationValue?: number;
+  dayCountingMode?: string | null;
+}) => p.durationUnit !== 'DAYS' || (p.durationValue ?? 1) <= 1 || !!p.dayCountingMode;
+const hourRule = (p: { durationUnit?: string; dayCountingMode?: string | null }) =>
   p.durationUnit !== 'HOURS' || !p.dayCountingMode;
 const hourMax = (p: { durationUnit?: string; durationValue?: number }) =>
   p.durationUnit !== 'HOURS' || (p.durationValue ?? 0) <= 24;
@@ -89,7 +93,9 @@ export const AddPlanBody = PlanFields.refine(dayRule, {
   .refine(hourRule, { path: ['dayCountingMode'], message: 'Not allowed for hourly plans' })
   .refine(hourMax, { path: ['durationValue'], message: 'Hourly plans must fit within one day' });
 
-export const UpdatePlanBody = PlanFields.partial()
+export const UpdatePlanBody = PlanFields.omit({ type: true })
+  .partial()
+  .extend({ type: z.enum(['BASIC', 'VIP', 'CONFERENCE', 'ADDON']).optional() })
   .refine((b) => Object.keys(b).length > 0, 'Provide at least one field');
 
 export const UpdateTypeBody = z.object({ perks: z.string() });

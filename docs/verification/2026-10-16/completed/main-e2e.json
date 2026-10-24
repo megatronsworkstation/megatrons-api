@@ -1,0 +1,405 @@
+{
+  "date": "2026-10-16",
+  "baseCommit": "72437d940388d3382dac768507bfa629d3efd64f",
+  "branch": "passing-tests",
+  "runtime": "v26.8.2",
+  "checksPassed": 59,
+  "checks": [
+    {
+      "label": "Database health",
+      "method": "GET",
+      "path": "/v1/health",
+      "status": 200
+    },
+    {
+      "label": "Business hours",
+      "method": "GET",
+      "path": "/v1/info",
+      "status": 200
+    },
+    {
+      "label": "Missing session rejected",
+      "method": "GET",
+      "path": "/v1/me",
+      "status": 401,
+      "code": "UNAUTHENTICATED"
+    },
+    {
+      "label": "Customer profile",
+      "method": "GET",
+      "path": "/v1/me",
+      "status": 200
+    },
+    {
+      "label": "Role guard",
+      "method": "GET",
+      "path": "/v1/admin/config",
+      "status": 403,
+      "code": "FORBIDDEN"
+    },
+    {
+      "label": "Admin config",
+      "method": "GET",
+      "path": "/v1/admin/config",
+      "status": 200
+    },
+    {
+      "label": "Create plan",
+      "method": "POST",
+      "path": "/v1/admin/plans",
+      "status": 201
+    },
+    {
+      "label": "Admin plan details",
+      "method": "GET",
+      "path": "/v1/admin/plans/01a14356-afa3-70a0-bd61-7e214277bc35",
+      "status": 200
+    },
+    {
+      "label": "Public catalog",
+      "method": "GET",
+      "path": "/v1/plans",
+      "status": 200
+    },
+    {
+      "label": "Start purchase",
+      "method": "POST",
+      "path": "/v1/purchases",
+      "status": 201
+    },
+    {
+      "label": "Replay purchase",
+      "method": "POST",
+      "path": "/v1/purchases",
+      "status": 201
+    },
+    {
+      "label": "Store receipt bytes",
+      "method": "POST",
+      "path": "/v1/purchases/01a14356-afb5-7261-a513-de0f9fc0dccc/receipts",
+      "status": 201
+    },
+    {
+      "label": "Customer purchases",
+      "method": "GET",
+      "path": "/v1/me/purchases",
+      "status": 200
+    },
+    {
+      "label": "Multi-item checkout",
+      "method": "POST",
+      "path": "/v1/purchases/checkout",
+      "status": 201
+    },
+    {
+      "label": "Replay checkout",
+      "method": "POST",
+      "path": "/v1/purchases/checkout",
+      "status": 201
+    },
+    {
+      "label": "Reject stale review",
+      "method": "POST",
+      "path": "/v1/admin/purchases/01a14356-b001-7433-a8be-df89410b402b/verify",
+      "status": 409,
+      "code": "RECEIPT_CHANGED"
+    },
+    {
+      "label": "Verify payment order",
+      "method": "POST",
+      "path": "/v1/admin/purchases/01a14356-b001-7433-a8be-df89410b402b/verify",
+      "status": 200
+    },
+    {
+      "label": "Replay payment review",
+      "method": "POST",
+      "path": "/v1/admin/purchases/01a14356-b001-7433-a8be-df89410b402b/verify",
+      "status": 200
+    },
+    {
+      "label": "Admin purchase orders",
+      "method": "GET",
+      "path": "/v1/admin/purchases",
+      "status": 200
+    },
+    {
+      "label": "Pending check-ins",
+      "method": "GET",
+      "path": "/v1/admin/sessions/pending",
+      "status": 200
+    },
+    {
+      "label": "Closed day rejected",
+      "method": "POST",
+      "path": "/v1/admin/sessions/check-in",
+      "status": 409,
+      "code": "OUTSIDE_OPENING_HOURS"
+    },
+    {
+      "label": "Check in customer",
+      "method": "POST",
+      "path": "/v1/admin/sessions/check-in",
+      "status": 200
+    },
+    {
+      "label": "Repeated check-in",
+      "method": "POST",
+      "path": "/v1/admin/sessions/check-in",
+      "status": 200
+    },
+    {
+      "label": "Customer active access",
+      "method": "GET",
+      "path": "/v1/me/sessions/active",
+      "status": 200
+    },
+    {
+      "label": "Customer history",
+      "method": "GET",
+      "path": "/v1/me/sessions",
+      "status": 200
+    },
+    {
+      "label": "Admin active sessions",
+      "method": "GET",
+      "path": "/v1/admin/sessions/active",
+      "status": 200
+    },
+    {
+      "label": "Second active plan rejected",
+      "method": "POST",
+      "path": "/v1/admin/sessions/check-in",
+      "status": 409,
+      "code": "USER_HAS_ACTIVE_SESSION"
+    },
+    {
+      "label": "Terminate access",
+      "method": "POST",
+      "path": "/v1/admin/sessions/01a14356-b038-71dc-8fa7-26f1a992abe9/terminate",
+      "status": 200
+    },
+    {
+      "label": "Customer sees ended access",
+      "method": "GET",
+      "path": "/v1/me/sessions/active",
+      "status": 200
+    },
+    {
+      "label": "Reject remaining pending order",
+      "method": "POST",
+      "path": "/v1/admin/purchases/01a14356-afb5-7261-a513-de0f9fc0dccc/reject",
+      "status": 200
+    },
+    {
+      "label": "Customer purchase details",
+      "method": "GET",
+      "path": "/v1/me/purchases/01a14356-afb5-7261-a513-de0f9fc0dccc",
+      "status": 200
+    },
+    {
+      "label": "Admin purchase details",
+      "method": "GET",
+      "path": "/v1/admin/purchases/01a14356-afb5-7261-a513-de0f9fc0dccc",
+      "status": 200
+    },
+    {
+      "label": "Private receipt download link",
+      "method": "GET",
+      "path": "/v1/me/purchases/01a14356-afb5-7261-a513-de0f9fc0dccc/receipts/01a14356-afe4-7141-bf54-1787cc7cfbf5/url",
+      "status": 200
+    },
+    {
+      "label": "Stored receipt bytes match upload",
+      "method": "GET",
+      "path": "[signed private storage URL]",
+      "status": 200
+    },
+    {
+      "label": "Private receipt download link",
+      "method": "GET",
+      "path": "/v1/admin/purchases/01a14356-afb5-7261-a513-de0f9fc0dccc/receipts/01a14356-afe4-7141-bf54-1787cc7cfbf5/url",
+      "status": 200
+    },
+    {
+      "label": "Stored receipt bytes match upload",
+      "method": "GET",
+      "path": "[signed private storage URL]",
+      "status": 200
+    },
+    {
+      "label": "Create managed customer",
+      "method": "POST",
+      "path": "/v1/admin/users",
+      "status": 201
+    },
+    {
+      "label": "List managed customer",
+      "method": "GET",
+      "path": "/v1/admin/users?search=managed%40e2e.test.local",
+      "status": 200
+    },
+    {
+      "label": "Read managed customer",
+      "method": "GET",
+      "path": "/v1/admin/users/01a14356-b090-76cd-8361-c73f8ee2cd26",
+      "status": 200
+    },
+    {
+      "label": "Update managed customer",
+      "method": "PATCH",
+      "path": "/v1/admin/users/01a14356-b090-76cd-8361-c73f8ee2cd26",
+      "status": 200
+    },
+    {
+      "label": "Request verified email change",
+      "method": "PATCH",
+      "path": "/v1/admin/users/01a14356-b090-76cd-8361-c73f8ee2cd26",
+      "status": 200
+    },
+    {
+      "label": "Deliver email verification to local provider",
+      "method": "GET",
+      "path": "/v1/internal/cron/run",
+      "status": 200
+    },
+    {
+      "label": "Confirm email possession",
+      "method": "POST",
+      "path": "/v1/auth/email-change/confirm",
+      "status": 200
+    },
+    {
+      "label": "Verified email visible to admin",
+      "method": "GET",
+      "path": "/v1/admin/users/01a14356-b090-76cd-8361-c73f8ee2cd26",
+      "status": 200
+    },
+    {
+      "label": "Suspend managed customer",
+      "method": "POST",
+      "path": "/v1/admin/users/01a14356-b090-76cd-8361-c73f8ee2cd26/suspend",
+      "status": 200
+    },
+    {
+      "label": "Reactivate managed customer",
+      "method": "POST",
+      "path": "/v1/admin/users/01a14356-b090-76cd-8361-c73f8ee2cd26/reactivate",
+      "status": 200
+    },
+    {
+      "label": "New order for combined verification",
+      "method": "POST",
+      "path": "/v1/purchases/checkout",
+      "status": 201
+    },
+    {
+      "label": "Check-in preview",
+      "method": "GET",
+      "path": "/v1/admin/check-in/01a14356-b0e4-773a-8ee4-41024c89fc59",
+      "status": 200
+    },
+    {
+      "label": "Atomic verification and activation",
+      "method": "POST",
+      "path": "/v1/admin/check-in/confirm",
+      "status": 201
+    },
+    {
+      "label": "Session details",
+      "method": "GET",
+      "path": "/v1/admin/sessions/01a14356-b0f9-7032-8098-ec0546cfd1ca",
+      "status": 200
+    },
+    {
+      "label": "Existing session attendance",
+      "method": "POST",
+      "path": "/v1/admin/sessions/01a14356-b0f9-7032-8098-ec0546cfd1ca/check-in",
+      "status": 200
+    },
+    {
+      "label": "Today attendance",
+      "method": "GET",
+      "path": "/v1/admin/check-ins/today",
+      "status": 200
+    },
+    {
+      "label": "Admin session history",
+      "method": "GET",
+      "path": "/v1/admin/sessions",
+      "status": 200
+    },
+    {
+      "label": "Deactivate managed customer",
+      "method": "POST",
+      "path": "/v1/admin/users/01a14356-b090-76cd-8361-c73f8ee2cd26/deactivate",
+      "status": 200
+    },
+    {
+      "label": "Cron retries transient mail failure",
+      "method": "GET",
+      "path": "/v1/internal/cron/run",
+      "status": 200
+    },
+    {
+      "label": "Cron accepts queued notifications",
+      "method": "GET",
+      "path": "/v1/internal/cron/run",
+      "status": 200
+    },
+    {
+      "label": "Admin SSE connects",
+      "method": "GET",
+      "path": "/v1/admin/events",
+      "status": 200
+    },
+    {
+      "label": "Logout",
+      "method": "POST",
+      "path": "/v1/auth/logout",
+      "status": 204
+    },
+    {
+      "label": "Revoked session rejected",
+      "method": "GET",
+      "path": "/v1/me",
+      "status": 401,
+      "code": "UNAUTHENTICATED"
+    }
+  ],
+  "databaseCounts": {
+    "purchases": 5,
+    "check_ins": 2,
+    "events": 14
+  },
+  "unfinishedOperations": [],
+  "formerScaffoldCoverage": [
+    "runCron",
+    "getMyPurchaseSession",
+    "getMyReceiptUrl",
+    "addUser",
+    "getUser",
+    "updateUser",
+    "suspendUser",
+    "reactivateUser",
+    "deleteUser",
+    "adminGetPlan",
+    "getPurchaseSession",
+    "getReceiptUrl",
+    "getCheckInDetails",
+    "confirmAndCheckIn",
+    "checkInExistingSession",
+    "listPastSessions",
+    "getSession",
+    "listTodayCheckIns"
+  ],
+  "limitations": [
+    "Google responses are mocked in Vitest; live Google login was not exercised.",
+    "S3rver verifies local storage transport and bytes; production S3 policies and compatibility remain unverified.",
+    "A local mail acceptance fixture receives notifications; real mailbox delivery and deployed Vercel/browser cookie behavior were not exercised."
+  ],
+  "storedReceiptBytesVerified": true,
+  "notificationAcceptances": 5,
+  "schedule": "Closed-day check followed by isolated open-day override in the child process.",
+  "authentication": "Seeded customer/admin sessions; real Google login not attempted.",
+  "database": "Fresh disposable database migrated from this branch; dropped in finally."
+}

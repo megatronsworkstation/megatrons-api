@@ -85,5 +85,5 @@ export function buildApi() {
     paths: { ...api.paths, ...adminApi.paths },
   });
 
-  return { router: v1, document };
+  return { router: v1, document, operations: [...api.operations, ...adminApi.operations] };
 }

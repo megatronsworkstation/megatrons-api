@@ -1,3 +1,4 @@
+import { scheduleNotifications } from '../modules/notifications/background.js';
 import type { NextFunction, Request, Response, Router } from 'express';
 import { z } from 'zod';
 import type {
@@ -94,8 +95,17 @@ function parseOrThrow<T extends z.ZodType>(schema: T, value: unknown, prefix: st
   return parsed.data;
 }
 
+export interface RegisteredOperation {
+  operationId: string;
+  method: Method;
+  path: string;
+  hasHandler: boolean;
+}
+
 export class ApiRouter {
   readonly paths: ZodOpenApiPathsObject = {};
+  /** Every registered route, including hidden ones (checked by scripts/check-handlers.ts). */
+  readonly operations: RegisteredOperation[] = [];
 
   constructor(
     private readonly router: Router,
@@ -145,16 +155,24 @@ export class ApiRouter {
         // Parsing strips unknown keys, so internal columns (hashes, ciphertexts) cannot leak.
         try {
           res.status(def.response.status).json(def.response.schema.parse(result));
+          if (def.method !== 'get') scheduleNotifications();
         } catch (error) {
           console.error(`[Zod Response Error in ${def.operationId}]:`, error);
           throw error;
         }
       } else {
         res.status(def.response.status).end();
+        if (def.method !== 'get') scheduleNotifications();
       }
     };
 
     this.router[def.method](def.path, ...guards, handler);
+    this.operations.push({
+      operationId: def.operationId,
+      method: def.method,
+      path: this.docsPrefix + def.path,
+      hasHandler: !!def.handler,
+    });
     if (!def.hidden) this.document(def);
   }
 

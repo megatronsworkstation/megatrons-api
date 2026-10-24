@@ -58,3 +58,58 @@ Migrations use `DATABASE_DIRECT_URL` (Supabase direct connection). The app uses 
 - `vercel.json` schedules `GET /v1/internal/cron/run`; Vercel sends `Authorization: Bearer $CRON_SECRET`.
 - Run `npm run db:migrate` against production before deploying schema-dependent code.
 - Provision the first admin with `npm run db:seed` (BOOTSTRAP_ADMIN_EMAIL). Admins are never created through public signup.
+
+## Verification on main
+
+The tests target main's multi-item checkout and purchase-based check-in flow. They do not
+assume the separate v1 branch's voucher, invitation, storage, or email implementation.
+
+```bash
+export TEST_DATABASE_URL=postgres://megatron:megatron@localhost:5432/megatron_test
+npm run check
+npm run test:tz
+npm run test:e2e
+```
+
+Use a disposable database whose name contains a `test` segment. Tests reset that database;
+`DATABASE_URL` and `.env` are never used as the test reset target. The E2E command needs
+local Postgres and a database role with `CREATEDB`; it creates a fresh database, migrates it,
+serves the compiled app in a child process, verifies customer/admin HTTP workflows, and
+drops the database afterward. Set `E2E_REPORT` to choose the JSON report path (default:
+`/tmp/megatron-main-e2e.json`).
+
+All 18 former scaffold operations now have handlers. Receipt uploads persist in a private
+S3-compatible bucket, with authorized, short-lived download links. The E2E runner starts local
+storage and mail acceptance fixtures and verifies the full flow, including downloaded bytes.
+See the [completed verification report](docs/verification/2026-10-16/completed/main.md) for
+results and the boundary between local fixtures and live provider verification.
+
+## Receipt storage and queued mail
+
+Apply migration `0006_complete-main-workflows.sql` with `npm run db:migrate` before starting
+this version. Configure the private bucket with the `S3_*` settings in `.env.example`.
+Keep public access blocked and grant the service identity only object read/write/delete access
+to `receipts/*`. Use HTTPS for deployed storage endpoints. Multipart files are limited to
+4 MiB so the full request fits the hosting body limit. JPEG, PNG and PDF signatures are checked;
+missing storage configuration or a failed PUT fails the purchase rather than accepting metadata
+without a file. Existing receipts previously created without stored bytes need to be uploaded again.
+
+Receipt download routes check purchase ownership (or admin access) before returning a signed
+attachment URL. Links expire after the configured download TTL, capped at 15 minutes. Treat
+these links as temporary bearer credentials. Failed and ambiguous uploads have a durable cleanup
+journal; cron deletes only expired objects that no committed receipt references.
+
+Customer invitations, verified email changes, payment rejection and activation notices enter
+an outbox in the business transaction. Configure `PLUNK_API_KEY` and the sender in
+`megatron.config.ts` to enable delivery. Successful writes schedule a bounded background drain;
+`GET /v1/internal/cron/run` with the cron bearer secret recovers pending work, expires sessions,
+and cleans expired metadata/uploads. Missing mail credentials leave jobs pending and return
+`notificationsDeferred: true`. Delivery uses stable provider idempotency keys and recoverable
+leases. The existing daily Vercel cron is retained; use a more frequent authorized scheduler
+if faster recovery after an interrupted background task is required.
+
+An admin email edit remains in `pendingEmailChange` until the recipient follows the emailed
+link. The frontend `/auth/email-change?token=...` page must submit that token to
+`POST /v1/auth/email-change/confirm`. Confirmation consumes the token once, revokes prior
+sessions and linked identities, and requires Google sign-in with the new email. Suspension and
+deactivation also revoke logins while preserving purchases and attendance history.

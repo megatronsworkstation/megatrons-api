@@ -70,8 +70,9 @@ export const purchaseReceipts = pgTable(
   'purchase_receipts',
   {
     id: id(),
-    purchaseSessionId: uuid('purchase_session_id')
-      .references((): AnyPgColumn => purchaseSessions.id),
+    purchaseSessionId: uuid('purchase_session_id').references(
+      (): AnyPgColumn => purchaseSessions.id,
+    ),
     version: integer('version').notNull(),
     storageKey: text('storage_key').notNull(),
     originalFilename: text('original_filename'),
@@ -119,3 +120,9 @@ export const receiptUploads = pgTable(
   ],
 );
 
+/** Durable journal for remote writes, including ambiguous PUT/commit outcomes. */
+export const receiptObjects = pgTable('receipt_objects', {
+  storageKey: text('storage_key').primaryKey(),
+  expiresAt: tsz('expires_at').notNull(),
+  createdAt: createdAt(),
+});

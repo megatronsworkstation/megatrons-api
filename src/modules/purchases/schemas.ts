@@ -30,12 +30,10 @@ export const ReceiptMeta = z
 
 export const AdminReceiptMeta = ReceiptMeta.extend({
   checksum: z.string(),
-  duplicateOf: z
-    .array(z.object({ purchaseId: Id, receiptId: Id }))
-    .meta({
-      description:
-        'Other purchases with an identical file. Evidence only; the bank check decides (§5.8).',
-    }),
+  duplicateOf: z.array(z.object({ purchaseId: Id, receiptId: Id })).meta({
+    description:
+      'Other purchases with an identical file. Evidence only; the bank check decides (§5.8).',
+  }),
 }).meta({ id: 'AdminReceiptMeta' });
 
 export const VoucherSummary = z
@@ -82,10 +80,11 @@ export const CheckoutBody = z.object({
     .array(
       z.object({
         planId: Id,
-        quantity: z.number().int().positive().default(1),
+        quantity: z.number().int().positive().max(100).default(1),
       }),
     )
-    .min(1),
+    .min(1)
+    .max(100),
 });
 
 export const CheckoutResult = z.object({
@@ -113,9 +112,6 @@ export const UploadUrl = z
   })
   .meta({ id: 'UploadUrl' });
 
-
-
-
 export const ListMyPurchasesQuery = PageQuery.extend({
   status: PurchaseStatus.optional(),
   createdFrom: BusinessDate.optional(),
@@ -124,12 +120,10 @@ export const ListMyPurchasesQuery = PageQuery.extend({
 
 export const ReceiptParams = z.object({ id: Id, receiptId: Id });
 
-export const SignedUrl = z
-  .object({ url: z.url(), expiresAt: Timestamp })
-  .meta({
-    id: 'SignedUrl',
-    description: 'Short-lived download link (Content-Disposition: attachment)',
-  });
+export const SignedUrl = z.object({ url: z.url(), expiresAt: Timestamp }).meta({
+  id: 'SignedUrl',
+  description: 'Short-lived download link (Content-Disposition: attachment)',
+});
 
 // ---- Admin ----
 
@@ -186,7 +180,7 @@ export const VerifyPurchaseBody = z.object({
   reviewedReceiptId: Id.optional().meta({
     description: 'Receipt version the admin looked at; must still be the latest',
   }),
-  verifiedPaymentReference: z.string().optional(),
+  verifiedPaymentReference: z.string().trim().min(4).max(100).optional(),
 });
 
 export const SubmitReceiptBody = z.object({ uploadId: Id });

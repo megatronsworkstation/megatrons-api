@@ -98,13 +98,13 @@ describe('HTTP plumbing', () => {
     await request(app).get('/v1/me').set('Cookie', cookie).expect(401); // revoked
   });
 
-  it('returns 501 for documented-but-unbuilt endpoints', async () => {
+  it('serves implemented admin session history', async () => {
     const user = await createUser({ type: 'ADMIN' });
     const res = await request(app)
       .get('/v1/admin/sessions')
       .set('Cookie', await loginCookie(user.id))
-      .expect(501);
-    expect(res.body.code).toBe('NOT_IMPLEMENTED');
+      .expect(200);
+    expect(res.body.items).toEqual(expect.any(Array));
   });
 
   it('protects the cron endpoint', async () => {
@@ -112,7 +112,7 @@ describe('HTTP plumbing', () => {
     await request(app)
       .get('/v1/internal/cron/run')
       .set('Authorization', 'Bearer test-cron-secret-123')
-      .expect(501);
+      .expect(200);
   });
 });
 

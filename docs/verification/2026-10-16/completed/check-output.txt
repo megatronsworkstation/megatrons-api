@@ -1,0 +1,33 @@
+
+> megatrons-api@0.1.0 check
+> npm run typecheck && npm run lint && npm run openapi:check && npm test
+
+
+> megatrons-api@0.1.0 typecheck
+> tsc --noEmit
+
+
+> megatrons-api@0.1.0 lint
+> eslint .
+
+
+> megatrons-api@0.1.0 openapi:check
+> tsx scripts/export-openapi.ts --check
+
+openapi.json is up to date.
+
+> megatrons-api@0.1.0 test
+> vitest run
+
+
+ RUN  v5.0.3 /Users/digitaldrreamer/Documents/Projects/megatron/megatrons-api
+
+
+ Test Files  12 passed (12)
+      Tests  103 passed (103)
+   Start at  07:11:38
+   Duration  11.15s (tests 54%, import 41%, transform 4%)
+
+     Import  94 modules were evaluated 443 times · 4.00s total, 41% of tracked time
+             ~3.15s faster with isolate: false — shared modules are evaluated once per worker instead of once per file
+             learn more: https://vitest.dev/guide/improving-performance#test-isolation

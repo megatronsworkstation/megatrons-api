@@ -1,0 +1,191 @@
+import { eq } from 'drizzle-orm';
+import request from 'supertest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/create-app.js';
+import { env } from '../src/config/env.js';
+import { closeDb, getDb } from '../src/db/client.js';
+import { authAccounts, authSessions, oauthStates } from '../src/db/schema/index.js';
+import { createUser, loginHeaders } from './helpers.js';
+
+const app = createApp();
+const db = getDb();
+let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  env.GOOGLE_CLIENT_ID = 'google-test-id';
+  env.GOOGLE_CLIENT_SECRET = 'google-test-secret';
+  fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ access_token: 'test-access-token' }))
+    .mockResolvedValueOnce(
+      Response.json({
+        id: crypto.randomUUID(),
+        email: `${crypto.randomUUID()}@test.local`,
+        verified_email: true,
+      }),
+    );
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  env.GOOGLE_CLIENT_ID = undefined;
+  env.GOOGLE_CLIENT_SECRET = undefined;
+});
+afterAll(closeDb);
+async function start(query = {}, headers = {}) {
+  const res = await request(app)
+    .get('/v1/auth/oauth/google/url')
+    .set(headers)
+    .query(query)
+    .expect(200);
+  return {
+    state: new URL(res.body.url).searchParams.get('state')!,
+    cookie:
+      (res.headers['set-cookie'] as unknown as string[] | undefined)
+        ?.map((c) => c.split(';')[0])
+        .join('; ') ?? '',
+  };
+}
+function callback(state: string, cookie: string) {
+  const req = request(app)
+    .get('/v1/auth/oauth/google/callback')
+    .query({ state, code: 'test-code' });
+  if (cookie) req.set('Cookie', cookie);
+  return req;
+}
+
+describe('Google callback using mocked provider responses', () => {
+  it("keeps main's frontend token transfer and returns an authenticated profile", async () => {
+    const flow = await start({ returnPath: 'http://localhost:3000/plans' });
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    const target = new URL(res.headers.location!);
+    expect(target.origin).toBe('http://localhost:3000');
+    expect(target.pathname).toBe('/auth/callback');
+    expect(target.searchParams.get('returnPath')).toBe('/plans');
+    const token = target.searchParams.get('token');
+    expect(token).toBeTruthy();
+    const me = await request(app).get('/v1/me').set('Cookie', `mg_session=${token}`).expect(200);
+    expect(me.body).toMatchObject({
+      role: 'USER',
+      profileComplete: false,
+      linkedProviders: ['GOOGLE'],
+    });
+    expect(fetchMock.mock.calls[0]![1].body.get('code_verifier')).toBeTruthy();
+  });
+
+  it('claims an admin-created customer with verified Google email without creating another account', async () => {
+    const user = await createUser({ emailVerifiedAt: null });
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(Response.json({ access_token: 'test-token' }))
+      .mockResolvedValueOnce(
+        Response.json({ id: crypto.randomUUID(), email: user.email, verified_email: true }),
+      );
+    const flow = await start();
+    const result = await callback(flow.state, flow.cookie).expect(302);
+    const token = new URL(result.headers.location!).searchParams.get('token');
+    const me = await request(app).get('/v1/me').set('Cookie', `mg_session=${token}`).expect(200);
+    expect(me.body).toMatchObject({
+      id: user.id,
+      role: 'USER',
+      emailVerifiedAt: expect.any(String),
+      linkedProviders: ['GOOGLE'],
+    });
+  });
+
+  it('consumes OAuth state once even with simultaneous callbacks', async () => {
+    const flow = await start();
+    const responses = await Promise.all([
+      callback(flow.state, flow.cookie),
+      callback(flow.state, flow.cookie),
+    ]);
+    const successes = responses.filter(
+      (r) => new URL(r.headers.location!).pathname === '/auth/callback',
+    );
+    expect(successes).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('binds the callback to the browser that started it', async () => {
+    const flow = await start();
+    const res = await callback(flow.state, '').expect(302);
+    expect(res.headers.location).toContain('error=invalid_state');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects expired state before reaching Google', async () => {
+    const flow = await start();
+    await db.update(oauthStates).set({ expiresAt: new Date(0) });
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    expect(res.headers.location).toContain('error=invalid_state');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([false, undefined])(
+    'rejects an unverified provider email (%s)',
+    async (verified_email) => {
+      fetchMock
+        .mockReset()
+        .mockResolvedValueOnce(Response.json({ access_token: 'test-token' }))
+        .mockResolvedValueOnce(
+          Response.json({
+            id: crypto.randomUUID(),
+            email: 'unverified@test.local',
+            verified_email,
+          }),
+        );
+      const flow = await start();
+      const res = await callback(flow.state, flow.cookie).expect(302);
+      expect(res.headers.location).toContain('error=');
+      expect(res.headers.location).not.toContain('token=');
+    },
+  );
+
+  it('rejects suspended accounts without issuing another session', async () => {
+    const user = await createUser({ status: 'SUSPENDED' });
+    const id = crypto.randomUUID();
+    await db
+      .insert(authAccounts)
+      .values({ provider: 'GOOGLE', providerAccountId: id, userId: user.id });
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(Response.json({ access_token: 'test-token' }))
+      .mockResolvedValueOnce(Response.json({ id, email: user.email, verified_email: true }));
+    const flow = await start();
+    const res = await callback(flow.state, flow.cookie).expect(302);
+    expect(res.headers.location).toContain('error=');
+    const sessions = await db.select().from(authSessions).where(eq(authSessions.userId, user.id));
+    expect(sessions).toHaveLength(0);
+  });
+
+  it('requires authentication to request LINK intent', async () => {
+    await request(app).get('/v1/auth/oauth/google/url').query({ intent: 'LINK' }).expect(401);
+  });
+
+  it('links only the signed-in account to its verified provider identity', async () => {
+    const user = await createUser();
+    const headers = await loginHeaders(user.id);
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(Response.json({ access_token: 'test-token' }))
+      .mockResolvedValueOnce(
+        Response.json({
+          id: crypto.randomUUID(),
+          email: 'different@test.local',
+          verified_email: true,
+        }),
+      );
+    const flow = await start({ intent: 'LINK' }, headers);
+    const res = await callback(flow.state, `${flow.cookie}; ${headers.Cookie}`).expect(302);
+    expect(res.headers.location).toContain('error=');
+    const accounts = await db.select().from(authAccounts).where(eq(authAccounts.userId, user.id));
+    expect(accounts).toHaveLength(0);
+  });
+
+  it.each(['https://evil.example/phish', '//evil.example', '/\\evil.example'])(
+    'rejects unsafe return path %s',
+    async (returnPath) => {
+      const res = await request(app).get('/v1/auth/oauth/google/url').query({ returnPath });
+      expect([403, 422]).toContain(res.status);
+    },
+  );
+});

@@ -1,0 +1,611 @@
+import { enqueue } from '../notifications/service.js';
+import { recordAdminAction } from '../../lib/audit.js';
+import { receiptStorage } from '../../lib/storage.js';
+import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import multer from 'multer';
+import type { HandlerContext } from '../../http/route.js';
+import { config } from '../../config/index.js';
+import { getDb, type Executor, type Tx } from '../../db/client.js';
+import {
+  plans,
+  planTypes,
+  purchaseReceipts,
+  purchaseSessions,
+  receiptObjects,
+  usageSessions,
+  users,
+} from '../../db/schema/index.js';
+import { sha256Hex } from '../../lib/crypto.js';
+import { AppError } from '../../lib/errors.js';
+import { runIdempotent } from '../../lib/idempotency.js';
+import { emitAdminEvent } from '../admin/events.js';
+import { CheckoutBody, PurchaseDetail, AdminPurchaseDetail } from './schemas.js';
+
+// Leave headroom below Vercel's request body limit for the multipart envelope.
+export const RECEIPT_MAX_BYTES = Math.min(config.uploads.maxBytes, 4 * 1024 * 1024);
+type Context = HandlerContext<any, any, any>;
+
+async function fileInput(ctx: Context) {
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: RECEIPT_MAX_BYTES,
+      files: 1,
+      fields: 2,
+      fieldSize: 100_000,
+    },
+  }).single('file');
+  await new Promise<void>((resolve, reject) =>
+    upload(ctx.req, ctx.res, (error) => {
+      if (error)
+        reject(
+          new AppError(
+            error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE'
+              ? 'PAYLOAD_TOO_LARGE'
+              : 'VALIDATION_ERROR',
+            'Invalid receipt upload.',
+          ),
+        );
+      else resolve();
+    }),
+  );
+  const file = ctx.req.file;
+  if (!file?.buffer.length) throw new AppError('VALIDATION_ERROR', 'A receipt file is required.');
+  const bytes = file.buffer;
+  const type = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+    ? 'image/png'
+    : bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
+      ? 'image/jpeg'
+      : bytes.subarray(0, 5).toString() === '%PDF-'
+        ? 'application/pdf'
+        : null;
+  if (!type || type !== file.mimetype)
+    throw new AppError('VALIDATION_ERROR', 'Receipt content must match its JPEG, PNG or PDF type.');
+  return { file, type, checksum: sha256Hex(bytes) };
+}
+
+function requireProfile(ctx: Context) {
+  if (!ctx.auth!.user.name || !ctx.auth!.user.phone) {
+    throw new AppError('VALIDATION_ERROR', 'Complete your name and phone before purchasing.');
+  }
+}
+
+async function keyed<T>(
+  ctx: Context,
+  operation: string,
+  payload: unknown,
+  status: number,
+  write: (tx: Tx) => Promise<T>,
+) {
+  return (
+    await runIdempotent(
+      getDb(),
+      {
+        actorId: ctx.auth!.user.id,
+        operation,
+        key: ctx.idempotencyKey!,
+        payload,
+      },
+      async (tx) => ({ status, body: await write(tx) }),
+    )
+  ).body;
+}
+
+async function terms(db: Executor, planId: string) {
+  const [plan] = await db.select().from(plans).where(eq(plans.id, planId)).for('share');
+  if (!plan) throw new AppError('NOT_FOUND', 'Plan not found.');
+  if (plan.status !== 'ACTIVE') throw new AppError('PLAN_UNAVAILABLE', 'Plan is archived.');
+  const [type] = await db.select().from(planTypes).where(eq(planTypes.name, plan.tier));
+  return {
+    planId: plan.id,
+    title: plan.title,
+    icon: plan.icon,
+    color: plan.color,
+    priceKobo: plan.priceKobo,
+    currency: 'NGN' as const,
+    durationValue: plan.durationValue,
+    durationUnit: plan.durationUnit,
+    dayCountingMode: plan.dayCountingMode,
+    perks: (type?.perks ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => ({ key: s, label: s })),
+  };
+}
+
+function instructions(reference: string, amount: number) {
+  const destination = config.paymentDestinations.find((d) => d.active);
+  if (!destination)
+    throw new AppError('INTERNAL_ERROR', 'No active payment destination configured.');
+  return {
+    destinationId: destination.id,
+    bankName: destination.bankName,
+    accountName: destination.accountName,
+    accountNumber: destination.accountNumber,
+    paymentReference: reference,
+    amountKobo: amount,
+    currency: 'NGN' as const,
+  };
+}
+
+const paymentRef = () => `MGT-${crypto.randomUUID()}`;
+const receiptMeta = (r: typeof purchaseReceipts.$inferSelect) => ({
+  id: r.id,
+  version: r.version,
+  originalFilename: r.originalFilename,
+  contentType: r.detectedContentType,
+  sizeBytes: r.sizeBytes,
+  uploadedAt: r.uploadedAt.toISOString(),
+});
+
+export async function purchaseDetail(db: Executor, p: typeof purchaseSessions.$inferSelect) {
+  // A checkout receipt can be shared by every item in the same order.
+  const order = await db
+    .select({ id: purchaseSessions.id })
+    .from(purchaseSessions)
+    .where(
+      and(
+        eq(purchaseSessions.userId, p.userId),
+        eq(purchaseSessions.paymentReference, p.paymentReference),
+      ),
+    );
+  const receipts = await db
+    .select()
+    .from(purchaseReceipts)
+    .where(
+      inArray(
+        purchaseReceipts.purchaseSessionId,
+        order.map((row) => row.id),
+      ),
+    );
+  const [session] = await db
+    .select({ id: usageSessions.id })
+    .from(usageSessions)
+    .where(eq(usageSessions.purchaseSessionId, p.id));
+  let latest = receipts.find((r) => r.id === p.latestReceiptId);
+  if (!latest && p.latestReceiptId) {
+    [latest] = await db
+      .select()
+      .from(purchaseReceipts)
+      .where(eq(purchaseReceipts.id, p.latestReceiptId));
+    if (latest) receipts.push(latest);
+  }
+  return PurchaseDetail.parse({
+    id: p.id,
+    status: p.status,
+    plan: p.planSnapshot,
+    expectedAmountKobo: p.expectedAmountKobo,
+    currency: p.currency,
+    paymentInstructions: p.paymentInstructionSnapshot,
+    latestReceipt: latest ? receiptMeta(latest) : null,
+    submittedAt: p.submittedAt?.toISOString() ?? null,
+    reviewedAt: p.reviewedAt?.toISOString() ?? null,
+    rejectionReason: p.reviewReason,
+    usageSessionId: session?.id ?? null,
+    createdAt: p.createdAt.toISOString(),
+    receipts: receipts.sort((a, b) => b.version - a.version).map(receiptMeta),
+    canUploadReceipt: ['AWAITING_RECEIPT', 'PENDING_VERIFICATION'].includes(p.status),
+  });
+}
+
+export async function startPurchase(ctx: Context) {
+  requireProfile(ctx);
+  return keyed(ctx, 'startPlanPurchase', ctx.body, 201, async (tx) => {
+    const [buyer] = await tx
+      .select()
+      .from(users)
+      .where(eq(users.id, ctx.auth!.user.id))
+      .for('update');
+    if (buyer!.status !== 'ACTIVE') throw new AppError('ACCOUNT_INACTIVE', 'Account is inactive.');
+    const plan = await terms(tx, ctx.body.planId);
+    const reference = paymentRef();
+    const [p] = await tx
+      .insert(purchaseSessions)
+      .values({
+        userId: ctx.auth!.user.id,
+        planId: plan.planId,
+        planSnapshot: plan,
+        expectedAmountKobo: plan.priceKobo,
+        paymentReference: reference,
+        paymentInstructionSnapshot: instructions(reference, plan.priceKobo),
+      })
+      .returning();
+    return purchaseDetail(tx, p!);
+  });
+}
+
+export async function checkoutPurchases(ctx: Context) {
+  requireProfile(ctx);
+  const input = await fileInput(ctx);
+  const storageKey = `receipts/${crypto.randomUUID()}`;
+  await getDb()
+    .insert(receiptObjects)
+    .values({ storageKey, expiresAt: new Date(Date.now() + 3_600_000) });
+  let raw: unknown;
+  try {
+    raw = JSON.parse(ctx.req.body?.items);
+  } catch {
+    throw new AppError('VALIDATION_ERROR', 'Invalid checkout items.');
+  }
+  const parsed = CheckoutBody.safeParse({ items: raw });
+  if (!parsed.success || parsed.data.items.reduce((sum, i) => sum + i.quantity, 0) > 100) {
+    throw new AppError(
+      'VALIDATION_ERROR',
+      'Checkout requires 1 to 100 items with positive integer quantities.',
+    );
+  }
+  const requestedRef: unknown = ctx.req.body?.paymentReference;
+  if (
+    requestedRef !== undefined &&
+    (typeof requestedRef !== 'string' || !requestedRef.trim() || requestedRef.length > 100)
+  ) {
+    throw new AppError('VALIDATION_ERROR', 'Invalid payment reference.');
+  }
+  return keyed(
+    ctx,
+    'checkoutPlanPurchases',
+    {
+      ...parsed.data,
+      requestedRef,
+      checksum: input.checksum,
+      filename: input.file.originalname,
+      type: input.type,
+    },
+    201,
+    async (tx) => {
+      const [buyer] = await tx
+        .select()
+        .from(users)
+        .where(eq(users.id, ctx.auth!.user.id))
+        .for('update');
+      if (buyer!.status !== 'ACTIVE')
+        throw new AppError('ACCOUNT_INACTIVE', 'Account is inactive.');
+      const snapshots = new Map<string, Awaited<ReturnType<typeof terms>>>();
+      for (const id of [...new Set(parsed.data.items.map((i) => i.planId))].sort())
+        snapshots.set(id, await terms(tx, id));
+      const total = parsed.data.items.reduce(
+        (sum, item) => sum + snapshots.get(item.planId)!.priceKobo * item.quantity,
+        0,
+      );
+      if (!Number.isSafeInteger(total))
+        throw new AppError('VALIDATION_ERROR', 'Checkout amount is too large.');
+      const reference = (requestedRef as string) || paymentRef();
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${ctx.auth!.user.id + reference}, 0))`,
+      );
+      const [existing] = await tx
+        .select()
+        .from(purchaseSessions)
+        .where(
+          and(
+            eq(purchaseSessions.userId, ctx.auth!.user.id),
+            eq(purchaseSessions.paymentReference, reference),
+          ),
+        );
+      if (existing)
+        throw new AppError('INVALID_STATE', 'This payment reference already belongs to an order.');
+      const payment = instructions(reference, total);
+      const [reservation] = await tx
+        .select()
+        .from(receiptObjects)
+        .where(eq(receiptObjects.storageKey, storageKey))
+        .for('update');
+      if (!reservation || reservation.expiresAt <= new Date())
+        throw new AppError('INVALID_STATE', 'Receipt upload reservation expired. Retry.');
+      await receiptStorage.put(storageKey, input.file.buffer, input.type);
+      const [receipt] = await tx
+        .insert(purchaseReceipts)
+        .values({
+          version: 1,
+          storageKey,
+          originalFilename: input.file.originalname,
+          detectedContentType: input.type,
+          sizeBytes: input.file.size,
+          checksum: input.checksum,
+          uploadedBy: ctx.auth!.user.id,
+        })
+        .returning();
+      const purchases = [];
+      for (const item of parsed.data.items) {
+        const plan = snapshots.get(item.planId)!;
+        for (let n = 0; n < item.quantity; n++) {
+          const [p] = await tx
+            .insert(purchaseSessions)
+            .values({
+              userId: ctx.auth!.user.id,
+              planId: plan.planId,
+              planSnapshot: plan,
+              paymentReference: reference,
+              expectedAmountKobo: plan.priceKobo,
+              paymentInstructionSnapshot: payment,
+              latestReceiptId: receipt!.id,
+              status: 'PENDING_VERIFICATION',
+              submittedAt: new Date(),
+            })
+            .returning();
+          purchases.push(await purchaseDetail(tx, p!));
+        }
+      }
+      await tx
+        .update(purchaseReceipts)
+        .set({ purchaseSessionId: purchases[0]!.id })
+        .where(eq(purchaseReceipts.id, receipt!.id));
+      await tx
+        .update(users)
+        .set({ lastPurchaseAt: new Date() })
+        .where(eq(users.id, ctx.auth!.user.id));
+      await emitAdminEvent(tx, 'PURCHASE_SUBMITTED', {
+        purchaseId: purchases[0]!.id,
+        userId: ctx.auth!.user.id,
+      });
+      return {
+        paymentReference: reference,
+        totalAmountKobo: total,
+        paymentInstructions: payment,
+        purchases,
+      };
+    },
+  );
+}
+
+export async function uploadReceipt(ctx: Context) {
+  const input = await fileInput(ctx);
+  const storageKey = `receipts/${crypto.randomUUID()}`;
+  await getDb()
+    .insert(receiptObjects)
+    .values({ storageKey, expiresAt: new Date(Date.now() + 3_600_000) });
+  return keyed(
+    ctx,
+    'uploadPlanPurchaseReceipt',
+    {
+      id: ctx.params.id,
+      checksum: input.checksum,
+      type: input.type,
+      filename: input.file.originalname,
+    },
+    201,
+    async (tx) => {
+      const [p] = await tx
+        .select()
+        .from(purchaseSessions)
+        .where(eq(purchaseSessions.id, ctx.params.id));
+      if (!p || p.userId !== ctx.auth!.user.id)
+        throw new AppError('NOT_FOUND', 'Purchase not found.');
+      await tx.select().from(users).where(eq(users.id, p.userId)).for('update');
+      // Serialize uploads and reviews of any item in this order.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${p.userId + p.paymentReference}, 0))`,
+      );
+      const group = await tx
+        .select()
+        .from(purchaseSessions)
+        .where(
+          and(
+            eq(purchaseSessions.userId, p.userId),
+            eq(purchaseSessions.paymentReference, p.paymentReference),
+          ),
+        )
+        .orderBy(purchaseSessions.id)
+        .for('update');
+      if (group.some((row) => !['AWAITING_RECEIPT', 'PENDING_VERIFICATION'].includes(row.status))) {
+        throw new AppError('INVALID_STATE', 'Purchase is not accepting receipts.');
+      }
+      const current = group.find((row) => row.id === p.id)!;
+      const [previous] = current.latestReceiptId
+        ? await tx
+            .select()
+            .from(purchaseReceipts)
+            .where(eq(purchaseReceipts.id, current.latestReceiptId))
+        : [];
+      const [reservation] = await tx
+        .select()
+        .from(receiptObjects)
+        .where(eq(receiptObjects.storageKey, storageKey))
+        .for('update');
+      if (!reservation || reservation.expiresAt <= new Date())
+        throw new AppError('INVALID_STATE', 'Receipt upload reservation expired. Retry.');
+      await receiptStorage.put(storageKey, input.file.buffer, input.type);
+      const [receipt] = await tx
+        .insert(purchaseReceipts)
+        .values({
+          purchaseSessionId: p.id,
+          version: (previous?.version ?? 0) + 1,
+          storageKey,
+          originalFilename: input.file.originalname,
+          detectedContentType: input.type,
+          sizeBytes: input.file.size,
+          checksum: input.checksum,
+          uploadedBy: p.userId,
+        })
+        .returning();
+      const updated = await tx
+        .update(purchaseSessions)
+        .set({
+          latestReceiptId: receipt!.id,
+          status: 'PENDING_VERIFICATION',
+          submittedAt: current.submittedAt ?? new Date(),
+        })
+        .where(
+          and(
+            eq(purchaseSessions.userId, p.userId),
+            eq(purchaseSessions.paymentReference, p.paymentReference),
+          ),
+        )
+        .returning();
+      if (!current.submittedAt)
+        await tx.update(users).set({ lastPurchaseAt: new Date() }).where(eq(users.id, p.userId));
+      await emitAdminEvent(tx, p.submittedAt ? 'RECEIPT_REPLACED' : 'PURCHASE_SUBMITTED', {
+        purchaseId: p.id,
+        userId: p.userId,
+      });
+      return purchaseDetail(
+        tx,
+        updated.find((row) => row.id === p.id)!,
+      );
+    },
+  );
+}
+
+export async function reviewPurchase(ctx: Context, action: 'verify' | 'reject') {
+  return keyed(
+    ctx,
+    action === 'verify' ? 'verifyPurchase' : 'rejectPurchase',
+    { id: ctx.params.id, ...ctx.body },
+    200,
+    async (tx) => {
+      const [p] = await tx
+        .select()
+        .from(purchaseSessions)
+        .where(eq(purchaseSessions.id, ctx.params.id));
+      if (!p) throw new AppError('NOT_FOUND', 'Purchase not found.');
+      await tx.select().from(users).where(eq(users.id, p.userId)).for('update');
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${p.userId + p.paymentReference}, 0))`,
+      );
+      const group = await tx
+        .select()
+        .from(purchaseSessions)
+        .where(
+          and(
+            eq(purchaseSessions.userId, p.userId),
+            eq(purchaseSessions.paymentReference, p.paymentReference),
+          ),
+        )
+        .orderBy(purchaseSessions.id)
+        .for('update');
+      if (group.some((row) => row.status !== 'PENDING_VERIFICATION'))
+        throw new AppError('INVALID_STATE', 'Purchase is not pending verification.');
+      const current = group.find((row) => row.id === p.id)!;
+      if (ctx.body.reviewedReceiptId && current.latestReceiptId !== ctx.body.reviewedReceiptId) {
+        throw new AppError('RECEIPT_CHANGED', 'Receipt changed since it was reviewed.');
+      }
+      const reference =
+        action === 'verify'
+          ? (ctx.body.verifiedPaymentReference ?? `MANUAL-${current.paymentReference}`)
+          : null;
+      const destination = current.paymentInstructionSnapshot.destinationId;
+      if (action === 'verify' && ctx.body.verifiedPaymentReference) {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`payment:${destination}:${reference}`}, 0))`,
+        );
+        const used = await tx
+          .select()
+          .from(purchaseSessions)
+          .where(
+            and(
+              eq(purchaseSessions.verifiedPaymentDestinationId, destination),
+              eq(purchaseSessions.verifiedPaymentReference, reference!),
+            ),
+          );
+        if (used.some((r) => r.userId !== p.userId || r.paymentReference !== p.paymentReference))
+          throw new AppError(
+            'PAYMENT_ALREADY_USED',
+            'Bank payment already verified for another order.',
+          );
+      }
+      const updated = await tx
+        .update(purchaseSessions)
+        .set({
+          status: action === 'verify' ? 'VERIFIED' : 'REJECTED',
+          reviewedAt: new Date(),
+          reviewedBy: ctx.auth!.user.id,
+          reviewedReceiptId: current.latestReceiptId,
+          reviewReason: action === 'reject' ? (ctx.body.reason ?? 'Invalid receipt') : null,
+          verifiedPaymentReference: reference,
+          verifiedPaymentDestinationId: action === 'verify' ? destination : null,
+          verifiedAmountKobo:
+            action === 'verify' ? sql`${purchaseSessions.expectedAmountKobo}` : null,
+        })
+        .where(
+          and(
+            eq(purchaseSessions.userId, p.userId),
+            eq(purchaseSessions.paymentReference, p.paymentReference),
+          ),
+        )
+        .returning();
+      const row = updated.find((r) => r.id === p.id)!;
+      if (action === 'verify')
+        await tx
+          .update(users)
+          .set({ lastVerifiedPurchaseAt: new Date() })
+          .where(eq(users.id, row.userId));
+      await emitAdminEvent(tx, action === 'verify' ? 'PURCHASE_VERIFIED' : 'PURCHASE_REJECTED', {
+        purchaseId: row.id,
+        userId: row.userId,
+      });
+      await recordAdminAction(tx, {
+        adminId: ctx.auth!.user.id,
+        requestId: ctx.requestId,
+        action: action === 'verify' ? 'PURCHASE_VERIFIED' : 'PURCHASE_REJECTED',
+        targetType: 'purchase',
+        targetId: row.id,
+      });
+      if (action === 'reject') {
+        const [u] = await tx.select().from(users).where(eq(users.id, row.userId));
+        await enqueue(
+          tx,
+          'PURCHASE_REJECTED',
+          row.userId,
+          u!.email,
+          `purchase-rejected:${row.id}`,
+          { reason: row.reviewReason },
+        );
+      }
+      return adminPurchaseDetail(tx, row);
+    },
+  );
+}
+
+export async function adminPurchaseDetail(db: Executor, p: typeof purchaseSessions.$inferSelect) {
+  const detail = await purchaseDetail(db, p);
+  const [customer] = await db.select().from(users).where(eq(users.id, p.userId));
+  const [reviewer] = p.reviewedBy
+    ? await db.select().from(users).where(eq(users.id, p.reviewedBy))
+    : [];
+  const ref = (u: typeof users.$inferSelect) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    phone: u.phone,
+  });
+  const receipts = [];
+  for (const meta of detail.receipts) {
+    const [receipt] = await db
+      .select()
+      .from(purchaseReceipts)
+      .where(eq(purchaseReceipts.id, meta.id));
+    const duplicates = await db
+      .select({ purchaseId: purchaseSessions.id, receiptId: purchaseReceipts.id })
+      .from(purchaseReceipts)
+      .innerJoin(purchaseSessions, eq(purchaseReceipts.id, purchaseSessions.latestReceiptId))
+      .where(
+        and(
+          eq(purchaseReceipts.checksum, receipt!.checksum),
+          ne(purchaseReceipts.id, meta.id),
+          or(
+            ne(purchaseSessions.userId, p.userId),
+            ne(purchaseSessions.paymentReference, p.paymentReference),
+          ),
+        ),
+      );
+    receipts.push({ ...meta, checksum: receipt!.checksum, duplicateOf: duplicates });
+  }
+  return AdminPurchaseDetail.parse({
+    ...detail,
+    customer: ref(customer!),
+    paymentReference: p.paymentReference,
+    latestReceipt: receipts.find((r) => r.id === detail.latestReceipt?.id) ?? null,
+    receipts,
+    hasDuplicateReceipt: receipts.some((r) => r.duplicateOf.length > 0),
+    review: {
+      reviewedBy: reviewer ? ref(reviewer) : null,
+      reviewedAt: p.reviewedAt?.toISOString() ?? null,
+      reviewedReceiptId: p.reviewedReceiptId,
+      reason: p.reviewReason,
+      verifiedPaymentReference: p.verifiedPaymentReference,
+      verifiedPaymentDestinationId: p.verifiedPaymentDestinationId,
+      verifiedAmountKobo: p.verifiedAmountKobo,
+    },
+  });
+}
