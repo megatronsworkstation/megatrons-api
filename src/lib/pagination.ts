@@ -18,6 +18,7 @@ export function encodeCursor(value: unknown, id: string): string {
 }
 
 export function decodeCursor(cursor: string): CursorPayload {
+  if (!cursor || cursor === '0') return { v: null, id: '' };
   try {
     const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as CursorPayload;
     if (typeof parsed?.id !== 'string') throw new Error();
@@ -45,7 +46,7 @@ export function keyset<T>(opts: {
       : opts.sortColumn;
   const orderBy =
     dir === 'asc' ? [asc(sortColumn), asc(idColumn)] : [desc(sortColumn), desc(idColumn)];
-  if (!opts.cursor) return { orderBy };
+  if (!opts.cursor || opts.cursor === '0') return { orderBy };
   const c = decodeCursor(opts.cursor);
   const value = opts.parse ? opts.parse(c.v) : c.v;
   const cmp = dir === 'asc' ? gt : lt;
