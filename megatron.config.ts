@@ -15,7 +15,7 @@ export default defineConfig({
       thu: { open: '09:00', close: '20:00' },
       fri: { open: '09:00', close: '20:00' },
       sat: { open: '09:00', close: '20:00' },
-      sun: 'closed',
+      sun: { open: '13:00', close: '20:00' },
     },
     // Holidays and one-off hours. Each check-in records the closing time it used,
     // so editing these later never rewrites history.
@@ -32,9 +32,9 @@ export default defineConfig({
   paymentDestinations: [
     {
       id: 'primary',
-      bankName: 'Example Bank',
-      accountName: 'Megatron Ltd',
-      accountNumber: '0000000000',
+      bankName: 'Nomba Microfinance Bank',
+      accountName: 'Megatrons Workstation Ltd',
+      accountNumber: '8764975217',
       active: true,
     },
   ],
@@ -42,7 +42,7 @@ export default defineConfig({
 
   // TODO: real support contacts (shown in rejection/revocation emails).
   support: {
-    email: 'support@example.com',
+    email: 'megatronworkstation@gmail.com',
   },
 
   email: {
