@@ -69,6 +69,7 @@ export const PageQuery = z.object({
     .string()
     .max(500)
     .optional()
+    .transform((v) => (v === '0' || v === '' ? undefined : v))
     .meta({ description: 'Opaque cursor from a previous page' }),
   order: z.enum(['asc', 'desc']).default('desc'),
 });
