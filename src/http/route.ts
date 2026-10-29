@@ -258,7 +258,7 @@ export class ApiRouter {
         ...(def.idempotent
           ? {
               header: z.object({
-                [IDEMPOTENCY_HEADER]: IdempotencyKey.meta({
+                [IDEMPOTENCY_HEADER]: IdempotencyKey.optional().meta({
                   description: 'Unique per logical write; retries reuse it (§7)',
                 }),
               }),

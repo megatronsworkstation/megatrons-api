@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -174,5 +175,53 @@ export const deskSales = pgTable(
       'desk_sales_amounts_valid',
       sql`${t.amountReceivedKobo} > 0 and ${t.changeGivenKobo} >= 0`,
     ),
+  ],
+);
+
+/** Immutable audit log of Nomba webhook deliveries. */
+export const nombaEvents = pgTable(
+  'nomba_events',
+  {
+    id: id(),
+    eventType: text('event_type'),
+    transactionId: text('transaction_id'),
+    status: text('status'),
+    amount: integer('amount'),
+    receivedSignature: text('received_signature'),
+    signatureValid: boolean('signature_valid'),
+    processed: boolean('processed').notNull().default(false),
+    raw: text('raw').notNull(),
+    receivedAt: createdAt(),
+  },
+  (t) => [
+    index('nomba_events_transaction_id_idx').on(t.transactionId),
+    index('nomba_events_received_at_idx').on(t.receivedAt),
+  ],
+);
+
+/** Canonical record of incoming Nomba bank transfers. */
+export const nombaIncomingPayments = pgTable(
+  'nomba_incoming_payments',
+  {
+    transactionId: text('transaction_id').primaryKey(),
+    eventType: text('event_type'),
+    transactionType: text('transaction_type'),
+    amount: integer('amount'),
+    senderName: text('sender_name'),
+    senderAccountNumber: text('sender_account_number'),
+    senderBankName: text('sender_bank_name'),
+    senderBankCode: text('sender_bank_code'),
+    orderReference: text('order_reference'),
+    narration: text('narration'),
+    paidAt: tsz('paid_at'),
+    reconciledAt: tsz('reconciled_at'),
+    reconciledPaymentReference: text('reconciled_payment_reference'),
+    firstSeenAt: createdAt(),
+    lastSeenAt: updatedAt(),
+  },
+  (t) => [
+    index('nomba_incoming_sender_account_idx').on(t.senderAccountNumber),
+    index('nomba_incoming_paid_at_idx').on(t.paidAt),
+    index('nomba_incoming_order_ref_idx').on(t.orderReference),
   ],
 );

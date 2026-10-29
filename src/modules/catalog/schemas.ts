@@ -13,7 +13,7 @@ import { PLAN_ICONS } from './icons.js';
 
 export const PlanIcon = z.enum(PLAN_ICONS).meta({
   id: 'PlanIcon',
-  description: 'Lucide icon name. Each ACTIVE plan has its own.',
+  description: 'Lucide icon name.',
 });
 export const PlanColor = z
   .string()
@@ -25,6 +25,7 @@ export const PlanType = z
     id: Id,
     name: z.enum(['BASIC', 'VIP', 'CONFERENCE', 'ADDON']),
     perks: z.string(),
+    icon: PlanIcon.default('clock'),
     createdAt: Timestamp,
     updatedAt: Timestamp,
   })
@@ -74,8 +75,7 @@ const PlanFields = z.object({
   durationValue: z.int().positive().max(366),
   durationUnit: DurationUnit,
   icon: PlanIcon.optional().meta({
-    description:
-      'Must not be used by another ACTIVE plan. Omitted on create: the first free icon for the plan kind.',
+    description: 'Icon for the plan. If omitted, takes the icon of the plan type.',
   }),
   dayCountingMode: z.literal('ATTENDANCE_DAYS').nullable().optional().meta({
     description:
@@ -105,4 +105,9 @@ export const UpdatePlanBody = PlanFields.omit({ type: true })
   .extend({ type: z.enum(['BASIC', 'VIP', 'CONFERENCE', 'ADDON']).optional() })
   .refine((b) => Object.keys(b).length > 0, 'Provide at least one field');
 
-export const UpdateTypeBody = z.object({ perks: z.string() });
+export const UpdateTypeBody = z
+  .object({
+    perks: z.string().optional(),
+    icon: PlanIcon.optional(),
+  })
+  .refine((b) => b.perks !== undefined || b.icon !== undefined, 'Provide perks or icon');

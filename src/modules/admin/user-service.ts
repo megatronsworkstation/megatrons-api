@@ -1,7 +1,7 @@
-import { and, eq, gt, gte, lt, or, ilike, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, lt, or, ilike, sql } from 'drizzle-orm';
 import { env } from '../../config/env.js';
 import { getDb, type Executor } from '../../db/client.js';
-import { authAccounts, pendingEmailChanges, usageSessions, users } from '../../db/schema/index.js';
+import { authAccounts, checkIns, pendingEmailChanges, purchaseSessions, usageSessions, users } from '../../db/schema/index.js';
 import { AppError, uniqueViolation } from '../../lib/errors.js';
 import { recordAdminAction } from '../../lib/audit.js';
 import { normalizeEmail } from '../../lib/normalize.js';
@@ -15,6 +15,16 @@ import { AdminUser } from './users.js';
 import type { HandlerContext } from '../../http/route.js';
 
 type Context = HandlerContext<any, any, any>;
+
+function toIso(val: unknown): string | null {
+  if (!val) return null;
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val === 'string' || typeof val === 'number') {
+    const d = new Date(val);
+    return Number.isFinite(d.getTime()) ? d.toISOString() : null;
+  }
+  return null;
+}
 export async function getAdminUser(id: string, db: Executor = getDb()) {
   const [u] = await db.select().from(users).where(eq(users.id, id));
   if (!u) throw new AppError('NOT_FOUND', 'Customer not found.');
@@ -32,6 +42,26 @@ export async function getAdminUser(id: string, db: Executor = getDb()) {
     .select()
     .from(pendingEmailChanges)
     .where(and(eq(pendingEmailChanges.userId, id), gt(pendingEmailChanges.expiresAt, new Date())));
+  const [sessRes] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(usageSessions)
+    .where(eq(usageSessions.userId, id));
+
+  const [spendRes] = await db
+    .select({
+      total: sql<number>`coalesce(sum(coalesce(${purchaseSessions.verifiedAmountKobo}, ${purchaseSessions.expectedAmountKobo})), 0)::bigint`,
+    })
+    .from(purchaseSessions)
+    .where(and(eq(purchaseSessions.userId, id), eq(purchaseSessions.status, 'VERIFIED')));
+
+  const [visitRes] = await db
+    .select({
+      lastVisit: sql<Date | null>`greatest(max(${checkIns.checkedInAt}), max(${usageSessions.startedAt}))`,
+    })
+    .from(usageSessions)
+    .leftJoin(checkIns, eq(checkIns.usageSessionId, usageSessions.id))
+    .where(eq(usageSessions.userId, id));
+
   return AdminUser.parse({
     ...u,
     role: u.type,
@@ -42,6 +72,9 @@ export async function getAdminUser(id: string, db: Executor = getDb()) {
     lastVerifiedPurchaseAt: u.lastVerifiedPurchaseAt?.toISOString() ?? null,
     hasActiveSession: !!active,
     pendingEmailChange: pending?.email ?? null,
+    sessionsCount: sessRes?.count ?? 0,
+    totalSpendKobo: Number(spendRes?.total ?? 0),
+    lastVisitAt: toIso(visitRes?.lastVisit),
     createdAt: u.createdAt.toISOString(),
   });
 }
@@ -91,8 +124,90 @@ export async function listUsers(query: any) {
         ? (u.lastPurchaseAt ?? new Date(0))
         : u.createdAt,
   );
+  const userIds = page.items.map((u) => u.id);
+  if (userIds.length === 0) {
+    return { items: [], nextCursor: null };
+  }
+
+  const db = getDb();
+  const [activeRows, pendingRows, sessionCountRows, spendRows, visitRows] = await Promise.all([
+    db
+      .select({ userId: usageSessions.userId })
+      .from(usageSessions)
+      .where(
+        and(
+          inArray(usageSessions.userId, userIds),
+          eq(usageSessions.status, 'ACTIVE'),
+          or(sql`${usageSessions.expiresAt} is null`, gt(usageSessions.expiresAt, new Date())),
+        ),
+      ),
+    db
+      .select({ userId: pendingEmailChanges.userId, email: pendingEmailChanges.email })
+      .from(pendingEmailChanges)
+      .where(
+        and(
+          inArray(pendingEmailChanges.userId, userIds),
+          gt(pendingEmailChanges.expiresAt, new Date()),
+        ),
+      ),
+    db
+      .select({
+        userId: usageSessions.userId,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(usageSessions)
+      .where(inArray(usageSessions.userId, userIds))
+      .groupBy(usageSessions.userId),
+    db
+      .select({
+        userId: purchaseSessions.userId,
+        total: sql<number>`coalesce(sum(coalesce(${purchaseSessions.verifiedAmountKobo}, ${purchaseSessions.expectedAmountKobo})), 0)::bigint`,
+      })
+      .from(purchaseSessions)
+      .where(
+        and(
+          inArray(purchaseSessions.userId, userIds),
+          eq(purchaseSessions.status, 'VERIFIED'),
+        ),
+      )
+      .groupBy(purchaseSessions.userId),
+    db
+      .select({
+        userId: usageSessions.userId,
+        lastVisit: sql<Date | null>`greatest(max(${checkIns.checkedInAt}), max(${usageSessions.startedAt}))`,
+      })
+      .from(usageSessions)
+      .leftJoin(checkIns, eq(checkIns.usageSessionId, usageSessions.id))
+      .where(inArray(usageSessions.userId, userIds))
+      .groupBy(usageSessions.userId),
+  ]);
+
+  const activeUserSet = new Set(activeRows.map((r) => r.userId));
+  const pendingEmailMap = new Map(pendingRows.map((r) => [r.userId, r.email]));
+  const sessionCountMap = new Map(sessionCountRows.map((r) => [r.userId, r.count]));
+  const spendMap = new Map(spendRows.map((r) => [r.userId, Number(r.total)]));
+  const visitMap = new Map(visitRows.map((r) => [r.userId, r.lastVisit]));
+
+  const items = page.items.map((u) => {
+    return AdminUser.parse({
+      ...u,
+      role: u.type,
+      emailVerifiedAt: u.emailVerifiedAt?.toISOString() ?? null,
+      suspendedAt: u.suspendedAt?.toISOString() ?? null,
+      deactivatedAt: u.deactivatedAt?.toISOString() ?? null,
+      lastPurchaseAt: u.lastPurchaseAt?.toISOString() ?? null,
+      lastVerifiedPurchaseAt: u.lastVerifiedPurchaseAt?.toISOString() ?? null,
+      hasActiveSession: activeUserSet.has(u.id),
+      pendingEmailChange: pendingEmailMap.get(u.id) ?? null,
+      sessionsCount: sessionCountMap.get(u.id) ?? 0,
+      totalSpendKobo: spendMap.get(u.id) ?? 0,
+      lastVisitAt: toIso(visitMap.get(u.id)),
+      createdAt: u.createdAt.toISOString(),
+    });
+  });
+
   return {
-    items: await Promise.all(page.items.map((u) => getAdminUser(u.id))),
+    items,
     nextCursor: page.nextCursor,
   };
 }

@@ -84,6 +84,18 @@ const EnvSchema = z.object({
 
   BOOTSTRAP_ADMIN_EMAIL: z.string().email().optional(),
   BOOTSTRAP_ADMIN_NAME: z.string().optional(),
+
+  /** Nomba integration credentials */
+  NOMBA_API_BASE: z.string().url().default('https://api.nomba.com'),
+  NOMBA_CLIENT_ID: z.string().optional(),
+  NOMBA_PRIVATE_KEY: z.string().optional(),
+  NOMBA_ACCOUNT_ID: z.string().optional(),
+  NOMBA_WEBHOOK_SECRET: z.string().optional(),
+  /** Automatically trigger mock webhook 10s after checkout (useful for testing/demos) */
+  NOMBA_MOCK_AUTO_VERIFY: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 }).superRefine((e, ctx) => {
   const required = {
     s3: ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'],
