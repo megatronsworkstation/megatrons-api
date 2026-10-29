@@ -17,6 +17,7 @@ export const planTypes = pgTable(
     id: id(),
     name: planTier('name').notNull(),
     perks: text('perks').notNull(),
+    icon: text('icon').notNull().default('clock'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -29,6 +29,31 @@ export function attendance(r: typeof checkIns.$inferSelect) {
     closingAt: r.closingAt.toISOString(),
   });
 }
+export function isSessionExpired(
+  s: typeof usageSessions.$inferSelect,
+  now = new Date(),
+  todayCheckIn?: typeof checkIns.$inferSelect,
+) {
+  if (s.status === 'EXPIRED') return true;
+  if (s.status === 'TERMINATED') return false;
+  if (s.expiresAt && now >= s.expiresAt) return true;
+  const p = s.planSnapshot;
+  if (!p) return false;
+  if (p.durationUnit === 'HOURS') {
+    if (s.expiresAt && now >= s.expiresAt) return true;
+    if (s.startedAt && now.getTime() >= s.startedAt.getTime() + p.durationValue * 3600_000) return true;
+  }
+  if (p.durationUnit === 'DAYS') {
+    const daysUsed = s.daysUsed ?? 0;
+    if (daysUsed >= p.durationValue) {
+      if (!todayCheckIn || now >= todayCheckIn.accessEndsAt) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export async function sessionView(
   s: typeof usageSessions.$inferSelect,
   db: Executor = getDb(),
@@ -41,8 +66,8 @@ export async function sessionView(
   const p = s.planSnapshot;
   const deadline = today?.accessEndsAt ?? s.expiresAt;
   const closing = today?.closingAt ?? hoursFor(businessDate(now), config.schedule)?.closesAt;
-  const effectiveStatus =
-    s.status === 'ACTIVE' && s.expiresAt && now >= s.expiresAt ? 'EXPIRED' : s.status;
+  const expired = isSessionExpired(s, now, today);
+  const effectiveStatus = s.status === 'TERMINATED' ? 'TERMINATED' : expired ? 'EXPIRED' : s.status;
   return UsageSession.parse({
     ...s,
     plan: p,
@@ -245,7 +270,7 @@ export async function checkInDetails(purchaseId: string) {
     blockers.push({ code: 'ACCOUNT_INACTIVE', message: 'Customer account is inactive.' });
   if (!['PENDING_VERIFICATION', 'VERIFIED'].includes(p.status))
     blockers.push({ code: 'INVALID_STATE', message: 'Purchase is not ready for review.' });
-  if (!p.latestReceiptId)
+  if (p.status !== 'VERIFIED' && !p.latestReceiptId)
     blockers.push({ code: 'INVALID_STATE', message: 'A receipt is required.' });
   if (!opening.isOpen)
     blockers.push({ code: 'OUTSIDE_OPENING_HOURS', message: 'The business is closed.' });
@@ -297,21 +322,39 @@ export async function checkInDetails(purchaseId: string) {
 }
 
 export async function myActiveSession(userId: string) {
-  const [s] = await getDb()
+  const db = getDb();
+  const now = new Date();
+  const bDate = businessDate(now);
+  const activeSessions = await db
     .select()
     .from(usageSessions)
-    .where(and(eq(usageSessions.userId, userId), eq(usageSessions.status, 'ACTIVE')));
-  const now = new Date();
-  const [visit] = s
-    ? await getDb()
-        .select()
-        .from(checkIns)
-        .where(and(eq(checkIns.usageSessionId, s.id), eq(checkIns.businessDate, businessDate(now))))
-    : [];
+    .where(and(eq(usageSessions.userId, userId), eq(usageSessions.status, 'ACTIVE')))
+    .orderBy(desc(usageSessions.startedAt));
+
+  let activeSession: typeof usageSessions.$inferSelect | null = null;
+  let activeVisit: typeof checkIns.$inferSelect | null = null;
+
+  for (const s of activeSessions) {
+    const [visit] = await db
+      .select()
+      .from(checkIns)
+      .where(and(eq(checkIns.usageSessionId, s.id), eq(checkIns.businessDate, bDate)));
+
+    if (isSessionExpired(s, now, visit)) {
+      await db
+        .update(usageSessions)
+        .set({ status: 'EXPIRED' })
+        .where(eq(usageSessions.id, s.id));
+    } else if (!activeSession) {
+      activeSession = s;
+      activeVisit = visit ?? null;
+    }
+  }
+
   return {
     serverNow: now.toISOString(),
-    session: s ? await sessionView(s, getDb(), now) : null,
-    todayCheckIn: visit ? attendance(visit) : null,
+    session: activeSession ? await sessionView(activeSession, db, now) : null,
+    todayCheckIn: activeVisit ? attendance(activeVisit) : null,
     unusedVoucherCount: 0,
   };
 }

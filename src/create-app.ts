@@ -12,6 +12,7 @@ import { originCheck } from './middleware/csrf.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { ensureRuntimeConfig } from './config/index.js';
+import { handleNombaWebhook } from './modules/webhooks/nomba.js';
 
 export function createApp() {
   const app = express();
@@ -64,6 +65,11 @@ export function createApp() {
     express.urlencoded({ extended: false, limit: '20kb' }),
   );
   app.use(cookieParser());
+
+  // Nomba webhooks (health checks and transfer notifications)
+  app.all('/webhooks/nomba', handleNombaWebhook);
+  app.all('/api/webhooks/nomba', handleNombaWebhook);
+  app.all(`${API_PREFIX}/webhooks/nomba`, handleNombaWebhook);
 
   app.use(API_PREFIX, (req, res, next) =>
     req.path === '/auth/oauth/apple/callback' ? next() : originCheck(req, res, next),

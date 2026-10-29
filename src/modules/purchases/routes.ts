@@ -7,6 +7,7 @@ import {
   AdminListPurchasesQuery,
   AdminPurchase,
   AdminPurchaseDetail,
+  CheckoutBody,
   CheckoutForm,
   CheckoutResult,
   ListMyPurchasesQuery,
@@ -47,13 +48,13 @@ export function registerPurchaseRoutes(api: ApiRouter) {
     method: 'post',
     path: '/purchases/checkout',
     operationId: 'checkoutPlanPurchases',
-    summary: 'Checkout multiple plan purchases with receipt upload in one atomic action',
+    summary: 'Checkout multiple plan purchases in one atomic action',
     description:
       'Atomically creates purchase sessions with status PENDING_VERIFICATION and stores the receipt and its metadata. The receipt is stored privately before the order commits.',
     tags,
     auth: 'user',
     idempotent: true,
-    multipartBody: CheckoutForm,
+    body: CheckoutBody,
     response: {
       status: 201,
       description: 'Checkout order created with receipt (PENDING_VERIFICATION)',

@@ -39,6 +39,9 @@ export const AdminUser = z
     lastVerifiedPurchaseAt: Timestamp.nullable(),
     hasActiveSession: z.boolean(),
     pendingEmailChange: z.string().nullable(),
+    sessionsCount: z.number().int().nonnegative().default(0),
+    totalSpendKobo: z.number().int().nonnegative().default(0),
+    lastVisitAt: Timestamp.nullable().default(null),
     createdAt: Timestamp,
   })
   .meta({ id: 'AdminUser' });

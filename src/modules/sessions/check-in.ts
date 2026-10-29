@@ -287,58 +287,64 @@ export async function confirmCheckIn(ctx: HandlerContext<any, any, any>) {
         if (!existing) {
           if (order.some((r) => !['PENDING_VERIFICATION', 'VERIFIED'].includes(r.status)))
             throw new AppError('INVALID_STATE', 'Purchase cannot be activated.');
-          if (!current.latestReceiptId || current.latestReceiptId !== body.reviewedReceiptId)
-            throw new AppError('RECEIPT_CHANGED', 'Receipt changed since review.');
-          const destination = config.paymentDestinations.find(
-            (d) => d.id === body.paymentDestinationId && d.active,
-          );
-          if (!destination) throw new AppError('VALIDATION_ERROR', 'Invalid payment destination.');
-          const amount = order.reduce((sum, r) => sum + r.expectedAmountKobo, 0);
-          if (amount !== body.receivedAmountKobo)
-            throw new AppError(
-              'PAYMENT_AMOUNT_MISMATCH',
-              'Received amount must match the entire order.',
-            );
-          await tx.execute(
-            sql`select pg_advisory_xact_lock(hashtextextended(${`payment:${body.paymentDestinationId}:${body.verifiedPaymentReference}`},0))`,
-          );
-          const used = await ordersPaidWith(
-            tx,
-            [body.paymentDestinationId],
-            body.verifiedPaymentReference,
-          );
-          if (used.some((r) => r.userId !== p.userId || r.paymentReference !== p.paymentReference))
-            throw new AppError(
-              'PAYMENT_ALREADY_USED',
-              'Bank payment already verified for another order.',
-            );
-          await tx
-            .update(purchaseSessions)
-            .set({
-              status: 'VERIFIED',
-              reviewedReceiptId: current.latestReceiptId,
-              reviewedBy: ctx.auth!.user.id,
-              reviewedAt: new Date(),
-              verifiedPaymentReference: body.verifiedPaymentReference,
-              verifiedPaymentDestinationId: body.paymentDestinationId,
-            })
-            .where(
-              and(
-                eq(purchaseSessions.userId, p.userId),
-                eq(purchaseSessions.paymentReference, p.paymentReference),
-              ),
-            );
-          for (const item of order)
+          if (current.status !== 'VERIFIED') {
+            if (current.latestReceiptId && current.latestReceiptId !== body.reviewedReceiptId)
+              throw new AppError('RECEIPT_CHANGED', 'Receipt changed since review.');
+            const destination = body.paymentDestinationId
+              ? config.paymentDestinations.find((d) => d.id === body.paymentDestinationId && d.active)
+              : config.paymentDestinations.find((d) => d.active);
+            const amount = order.reduce((sum, r) => sum + r.expectedAmountKobo, 0);
+            if (body.receivedAmountKobo !== undefined && amount !== body.receivedAmountKobo)
+              throw new AppError(
+                'PAYMENT_AMOUNT_MISMATCH',
+                'Received amount must match the entire order.',
+              );
+            const verifiedRef = body.verifiedPaymentReference ?? `MANUAL-${p.paymentReference}`;
+            if (destination) {
+              await tx.execute(
+                sql`select pg_advisory_xact_lock(hashtextextended(${'payment:' + destination.id + ':' + verifiedRef},0))`,
+              );
+              const used = await ordersPaidWith(
+                tx,
+                [destination.id],
+                verifiedRef,
+              );
+              if (used.some((r) => r.userId !== p.userId || r.paymentReference !== p.paymentReference))
+                throw new AppError(
+                  'PAYMENT_ALREADY_USED',
+                  'Bank payment already verified for another order.',
+                );
+            }
             await tx
               .update(purchaseSessions)
-              .set({ verifiedAmountKobo: item.expectedAmountKobo })
-              .where(eq(purchaseSessions.id, item.id));
-          await recordReceiptReview(tx, current.latestReceiptId, {
-            outcome: 'VERIFIED',
-            reason: null,
-            by: ctx.auth!.user.id,
-            at: new Date(),
-          });
+              .set({
+                status: 'VERIFIED',
+                reviewedReceiptId: current.latestReceiptId ?? null,
+                reviewedBy: ctx.auth!.user.id,
+                reviewedAt: new Date(),
+                verifiedPaymentReference: verifiedRef,
+                verifiedPaymentDestinationId: destination?.id ?? null,
+              })
+              .where(
+                and(
+                  eq(purchaseSessions.userId, p.userId),
+                  eq(purchaseSessions.paymentReference, p.paymentReference),
+                ),
+              );
+            for (const item of order)
+              await tx
+                .update(purchaseSessions)
+                .set({ verifiedAmountKobo: item.expectedAmountKobo })
+                .where(eq(purchaseSessions.id, item.id));
+            if (current.latestReceiptId) {
+              await recordReceiptReview(tx, current.latestReceiptId, {
+                outcome: 'VERIFIED',
+                reason: null,
+                by: ctx.auth!.user.id,
+                at: new Date(),
+              });
+            }
+          }
           await tx
             .update(users)
             .set({ lastVerifiedPurchaseAt: new Date() })

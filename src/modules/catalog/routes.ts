@@ -1,10 +1,9 @@
-import { AppError } from '../../lib/errors.js';
-import { mapPlan, archivePlan, createPlan, listPlans, updatePlan } from './service.js';
-import { eq } from 'drizzle-orm';
-import type { ApiRouter } from '../../http/route.js';
-import { IdParams, page } from '../../http/schemas.js';
+import { asc, eq } from 'drizzle-orm';
 import { getDb } from '../../db/client.js';
 import { plans, planTypes } from '../../db/schema/catalog.js';
+import { AppError } from '../../lib/errors.js';
+import type { ApiRouter } from '../../http/route.js';
+import { IdParams, page } from '../../http/schemas.js';
 import {
   AddPlanBody,
   AdminListPlansQuery,
@@ -15,6 +14,7 @@ import {
   UpdatePlanBody,
   UpdateTypeBody,
 } from './schemas.js';
+import { archivePlan, createPlan, listPlans, mapPlan, updatePlan } from './service.js';
 
 export function registerCatalogRoutes(api: ApiRouter) {
   api.route({
@@ -130,8 +130,6 @@ export function registerAdminCatalogRoutes(api: ApiRouter) {
     response: { status: 200, description: 'Plan types', schema: page(PlanType) },
     handler: async () => {
       const db = getDb();
-      const { asc } = await import('drizzle-orm');
-
       const results = await db.select().from(planTypes).orderBy(asc(planTypes.name));
 
       return {
@@ -139,6 +137,7 @@ export function registerAdminCatalogRoutes(api: ApiRouter) {
           id: t.id,
           name: t.name as any,
           perks: t.perks,
+          icon: (t.icon ?? (t.name === 'VIP' ? 'crown' : t.name === 'CONFERENCE' ? 'presentation' : t.name === 'ADDON' ? 'laptop' : 'clock')) as any,
           createdAt: t.createdAt.toISOString(),
           updatedAt: t.updatedAt.toISOString(),
         })),
@@ -151,7 +150,7 @@ export function registerAdminCatalogRoutes(api: ApiRouter) {
     method: 'patch',
     path: '/types/:id',
     operationId: 'updateType',
-    summary: "Edit a plan type's perks",
+    summary: "Edit a plan type's perks and icon",
     tags,
     auth: 'admin',
     params: IdParams,
@@ -160,23 +159,34 @@ export function registerAdminCatalogRoutes(api: ApiRouter) {
     errors: ['NOT_FOUND'],
     handler: async ({ params, body }) => {
       const db = getDb();
-      const { eq } = await import('drizzle-orm');
 
       const [typeObj] = await db
         .update(planTypes)
-        .set({ perks: body.perks })
+        .set({
+          ...(body.perks !== undefined ? { perks: body.perks } : {}),
+          ...(body.icon ? { icon: body.icon } : {}),
+          updatedAt: new Date(),
+        })
         .where(eq(planTypes.id, params.id))
         .returning();
 
       if (!typeObj) {
-        const { AppError } = await import('../../lib/errors.js');
         throw new AppError('NOT_FOUND', 'Type not found');
+      }
+
+      if (body.icon) {
+        // Synchronize all plans under this type so all plans have the same icon
+        await db
+          .update(plans)
+          .set({ icon: body.icon, updatedAt: new Date() })
+          .where(eq(plans.tier, typeObj.name));
       }
 
       return {
         id: typeObj.id,
         name: typeObj.name as any,
         perks: typeObj.perks,
+        icon: (typeObj.icon ?? 'clock') as any,
         createdAt: typeObj.createdAt.toISOString(),
         updatedAt: typeObj.updatedAt.toISOString(),
       } as any;

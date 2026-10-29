@@ -1,11 +1,11 @@
-import { and, eq, ilike, ne, sql, type SQL } from 'drizzle-orm';
+import { and, eq, ilike, type SQL } from 'drizzle-orm';
 import { getDb, type Executor } from '../../db/client.js';
 import { plans, planTypes } from '../../db/schema/index.js';
 import { AppError, uniqueViolation } from '../../lib/errors.js';
 import { normalizeText } from '../../lib/normalize.js';
 import { keyset, toPage } from '../../lib/pagination.js';
 import { AddPlanBody, AdminPlan } from './schemas.js';
-import { freeIcon, knownIcon, planKind, type PlanIconName } from './icons.js';
+import { knownIcon, planKind } from './icons.js';
 
 /** Colour still follows the tier; icons are per plan (see icons.ts). */
 const tierColor = {
@@ -14,41 +14,6 @@ const tierColor = {
   CONFERENCE: '#3B82F6',
   ADDON: '#6B7280',
 } as const;
-
-/** Serializes icon choices, so two writes cannot take the same free icon. */
-async function lockIcons(db: Executor) {
-  await db.execute(sql`select pg_advisory_xact_lock(hashtextextended('plan-icons', 0))`);
-}
-
-/** Icons held by ACTIVE plans (other than `exceptId`), with the plan holding each. */
-async function activeIcons(db: Executor, exceptId?: string) {
-  const rows = await db
-    .select({ icon: plans.icon, title: plans.title })
-    .from(plans)
-    .where(and(eq(plans.status, 'ACTIVE'), exceptId ? ne(plans.id, exceptId) : undefined));
-  return new Map(rows.map((r) => [r.icon, r.title]));
-}
-
-function iconFor(
-  wanted: PlanIconName | undefined,
-  kind: ReturnType<typeof planKind>,
-  taken: Map<string, string>,
-) {
-  if (wanted) {
-    const holder = taken.get(wanted);
-    if (holder !== undefined)
-      throw new AppError('VALIDATION_ERROR', 'Another active plan uses this icon.', {
-        'body.icon': [`Already used by the active plan "${holder}".`],
-      });
-    return wanted;
-  }
-  const icon = freeIcon(kind, new Set(taken.keys()));
-  if (!icon)
-    throw new AppError('VALIDATION_ERROR', 'Every plan icon is in use. Archive a plan first.', {
-      'body.icon': ['No free icon left for an active plan.'],
-    });
-  return icon;
-}
 
 export async function mapPlan(plan: typeof plans.$inferSelect, db: Executor = getDb()) {
   const [type] = await db.select().from(planTypes).where(eq(planTypes.name, plan.tier));
@@ -132,8 +97,8 @@ async function change(write: () => Promise<(typeof plans.$inferSelect)[]>, db: E
 
 export async function createPlan(body: typeof AddPlanBody._output) {
   return getDb().transaction(async (tx) => {
-    await lockIcons(tx);
-    const icon = iconFor(body.icon, planKind({ ...body, tier: body.type }), await activeIcons(tx));
+    const [typeObj] = await tx.select().from(planTypes).where(eq(planTypes.name, body.type));
+    const icon = typeObj?.icon ?? body.icon ?? 'clock';
     return change(
       () =>
         tx
@@ -176,14 +141,12 @@ export async function updatePlan(id: string, patch: Record<string, unknown>) {
         ),
       );
     const { type, icon: wanted, ...body } = parsed.data;
-    // Changing the type keeps the icon; only the colour follows the tier.
     let icon: string | undefined;
-    if (wanted && wanted !== plan.icon) {
-      await lockIcons(tx);
-      icon =
-        plan.status === 'ACTIVE'
-          ? iconFor(wanted, planKind(plan), await activeIcons(tx, plan.id))
-          : wanted;
+    if (patch.type && patch.type !== plan.tier) {
+      const [typeObj] = await tx.select().from(planTypes).where(eq(planTypes.name, type));
+      icon = typeObj?.icon ?? 'clock';
+    } else if (wanted && wanted !== plan.icon) {
+      icon = wanted;
     }
     return change(
       () =>
@@ -206,18 +169,6 @@ export async function updatePlan(id: string, patch: Record<string, unknown>) {
 
 export async function archivePlan(id: string, archived: boolean) {
   return getDb().transaction(async (tx) => {
-    let icon: string | undefined;
-    if (!archived) {
-      // Restoring keeps the plan's icon unless an active plan took it meanwhile.
-      await lockIcons(tx);
-      const [plan] = await tx.select().from(plans).where(eq(plans.id, id)).for('update');
-      if (!plan) throw new AppError('NOT_FOUND', 'Plan not found.');
-      const taken = await activeIcons(tx, plan.id);
-      const kind = planKind(plan);
-      const current = knownIcon(plan.icon, kind);
-      if (taken.has(current)) icon = iconFor(undefined, kind, taken);
-      else if (current !== plan.icon) icon = current;
-    }
     return change(
       () =>
         tx
@@ -225,7 +176,6 @@ export async function archivePlan(id: string, archived: boolean) {
           .set({
             status: archived ? 'ARCHIVED' : 'ACTIVE',
             archivedAt: archived ? new Date() : null,
-            ...(icon ? { icon } : {}),
           })
           .where(eq(plans.id, id))
           .returning(),

@@ -2,13 +2,14 @@ import { enqueue } from '../notifications/service.js';
 import { recordAdminAction } from '../../lib/audit.js';
 import { ordersPaidWith } from './payment-reuse.js';
 import { receiptStorage } from '../../lib/storage.js';
-import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import multer from 'multer';
 import type { HandlerContext } from '../../http/route.js';
 import { config } from '../../config/index.js';
 import { getDb, type Executor, type Tx } from '../../db/client.js';
 import {
   deskSales,
+  nombaIncomingPayments,
   plans,
   planTypes,
   purchaseReceipts,
@@ -21,6 +22,7 @@ import { sha256Hex } from '../../lib/crypto.js';
 import { AppError } from '../../lib/errors.js';
 import { runIdempotent } from '../../lib/idempotency.js';
 import { emitAdminEvent, emitCustomerEvent } from '../../lib/events.js';
+import { scheduleMockAutoVerification } from '../webhooks/mock-auto-trigger.js';
 import { CheckoutBody, PurchaseDetail, AdminPurchaseDetail } from './schemas.js';
 
 // Leave headroom below Vercel's request body limit for the multipart envelope.
@@ -205,6 +207,7 @@ export async function purchaseDetail(db: Executor, p: typeof purchaseSessions.$i
       id: usageSessions.id,
       status: usageSessions.status,
       expiresAt: usageSessions.expiresAt,
+      daysUsed: usageSessions.daysUsed,
     })
     .from(usageSessions)
     .where(eq(usageSessions.purchaseSessionId, p.id));
@@ -215,6 +218,20 @@ export async function purchaseDetail(db: Executor, p: typeof purchaseSessions.$i
       .from(purchaseReceipts)
       .where(eq(purchaseReceipts.id, p.latestReceiptId));
     if (latest) receipts.push(latest);
+  }
+  let sessionStatus = session?.status ?? null;
+  if (session && session.status === 'ACTIVE') {
+    const isExpired =
+      (session.expiresAt && session.expiresAt <= new Date()) ||
+      (p.planSnapshot.durationUnit === 'DAYS' &&
+        (session.daysUsed ?? 0) >= p.planSnapshot.durationValue);
+    if (isExpired) {
+      sessionStatus = 'EXPIRED';
+      await db
+        .update(usageSessions)
+        .set({ status: 'EXPIRED' })
+        .where(eq(usageSessions.id, session.id));
+    }
   }
   return PurchaseDetail.parse({
     id: p.id,
@@ -229,11 +246,7 @@ export async function purchaseDetail(db: Executor, p: typeof purchaseSessions.$i
     reviewedAt: p.reviewedAt?.toISOString() ?? null,
     rejectionReason: p.reviewReason,
     usageSessionId: session?.id ?? null,
-    sessionStatus: session
-      ? session.status === 'ACTIVE' && session.expiresAt && session.expiresAt <= new Date()
-        ? 'EXPIRED'
-        : session.status
-      : null,
+    sessionStatus,
     createdAt: p.createdAt.toISOString(),
     receipts: receipts.sort((a, b) => b.version - a.version).map(receiptMeta),
     canUploadReceipt: RECEIPT_OPEN_STATUSES.includes(p.status),
@@ -268,16 +281,15 @@ export async function startPurchase(ctx: Context) {
 
 export async function checkoutPurchases(ctx: Context) {
   requireProfile(ctx);
-  const input = await fileInput(ctx);
-  const storageKey = `receipts/${crypto.randomUUID()}`;
-  await getDb()
-    .insert(receiptObjects)
-    .values({ storageKey, expiresAt: new Date(Date.now() + 3_600_000) });
   let raw: unknown;
-  try {
-    raw = JSON.parse(ctx.req.body?.items);
-  } catch {
-    throw new AppError('VALIDATION_ERROR', 'Invalid checkout items.');
+  if (ctx.req.is('application/json')) {
+    raw = ctx.body?.items ?? ctx.req.body?.items;
+  } else {
+    try {
+      raw = typeof ctx.req.body?.items === 'string' ? JSON.parse(ctx.req.body.items) : (ctx.body?.items ?? ctx.req.body?.items);
+    } catch {
+      throw new AppError('VALIDATION_ERROR', 'Invalid checkout items.');
+    }
   }
   const parsed = CheckoutBody.safeParse({ items: raw });
   if (!parsed.success || parsed.data.items.reduce((sum, i) => sum + i.quantity, 0) > 100) {
@@ -286,22 +298,20 @@ export async function checkoutPurchases(ctx: Context) {
       'Checkout requires 1 to 100 items with positive integer quantities.',
     );
   }
-  const requestedRef: unknown = ctx.req.body?.paymentReference;
+  const requestedRef: unknown = ctx.body?.paymentReference ?? ctx.req.body?.paymentReference;
   if (
     requestedRef !== undefined &&
     (typeof requestedRef !== 'string' || !requestedRef.trim() || requestedRef.length > 100)
   ) {
     throw new AppError('VALIDATION_ERROR', 'Invalid payment reference.');
   }
+
   return keyed(
     ctx,
     'checkoutPlanPurchases',
     {
       ...parsed.data,
       requestedRef,
-      checksum: input.checksum,
-      filename: input.file.originalname,
-      type: input.type,
     },
     201,
     async (tx) => {
@@ -337,26 +347,25 @@ export async function checkoutPurchases(ctx: Context) {
       if (existing)
         throw new AppError('INVALID_STATE', 'This payment reference already belongs to an order.');
       const payment = instructions(reference, total);
-      const [reservation] = await tx
+
+      // Check if a matching Nomba bank transfer already arrived
+      const [nombaMatch] = await tx
         .select()
-        .from(receiptObjects)
-        .where(eq(receiptObjects.storageKey, storageKey))
-        .for('update');
-      if (!reservation || reservation.expiresAt <= new Date())
-        throw new AppError('INVALID_STATE', 'Receipt upload reservation expired. Retry.');
-      await receiptStorage.put(storageKey, input.file.buffer, input.type);
-      const [receipt] = await tx
-        .insert(purchaseReceipts)
-        .values({
-          version: 1,
-          storageKey,
-          originalFilename: input.file.originalname,
-          detectedContentType: input.type,
-          sizeBytes: input.file.size,
-          checksum: input.checksum,
-          uploadedBy: ctx.auth!.user.id,
-        })
-        .returning();
+        .from(nombaIncomingPayments)
+        .where(
+          and(
+            or(
+              ilike(nombaIncomingPayments.orderReference, reference),
+              ilike(nombaIncomingPayments.narration, `%${reference}%`),
+            ),
+            isNull(nombaIncomingPayments.reconciledAt),
+          ),
+        );
+
+      const isAlreadyVerified = !!nombaMatch && (nombaMatch.amount ?? 0) * 100 >= total;
+      const initialStatus = isAlreadyVerified ? 'VERIFIED' : 'PENDING_VERIFICATION';
+      const now = new Date();
+
       const purchases = [];
       for (const item of parsed.data.items) {
         const plan = snapshots.get(item.planId)!;
@@ -370,29 +379,69 @@ export async function checkoutPurchases(ctx: Context) {
               paymentReference: reference,
               expectedAmountKobo: plan.priceKobo,
               paymentInstructionSnapshot: payment,
-              latestReceiptId: receipt!.id,
-              status: 'PENDING_VERIFICATION',
-              submittedAt: new Date(),
+              latestReceiptId: null,
+              status: initialStatus,
+              submittedAt: now,
+              reviewedAt: isAlreadyVerified ? now : null,
+              reviewedBy: null,
+              verifiedPaymentReference: isAlreadyVerified ? nombaMatch.transactionId : null,
+              verifiedPaymentDestinationId: isAlreadyVerified ? payment.destinationId : null,
+              verifiedAmountKobo: isAlreadyVerified ? plan.priceKobo : null,
             })
             .returning();
           purchases.push(await purchaseDetail(tx, p!));
         }
       }
-      await tx
-        .update(purchaseReceipts)
-        .set({ purchaseSessionId: purchases[0]!.id })
-        .where(eq(purchaseReceipts.id, receipt!.id));
+
       await tx
         .update(users)
-        .set({ lastPurchaseAt: new Date() })
+        .set({
+          lastPurchaseAt: now,
+          ...(isAlreadyVerified ? { lastVerifiedPurchaseAt: now } : {}),
+        })
         .where(eq(users.id, ctx.auth!.user.id));
-      await emitAdminEvent(tx, 'PURCHASE_SUBMITTED', {
-        purchaseId: purchases[0]!.id,
-        userId: ctx.auth!.user.id,
-        paymentReference: reference,
-        expectedAmountKobo: total,
-        itemsCount: purchases.length,
-      });
+
+      if (isAlreadyVerified) {
+        await tx
+          .update(nombaIncomingPayments)
+          .set({
+            reconciledAt: now,
+            reconciledPaymentReference: reference,
+          })
+          .where(eq(nombaIncomingPayments.transactionId, nombaMatch.transactionId));
+
+        await emitAdminEvent(tx, 'PURCHASE_VERIFIED', {
+          purchaseId: purchases[0]!.id,
+          userId: ctx.auth!.user.id,
+          paymentReference: reference,
+          status: 'VERIFIED',
+        });
+        await emitCustomerEvent(tx, {
+          userId: ctx.auth!.user.id,
+          type: 'PURCHASE_VERIFIED',
+          payload: {
+            purchaseId: purchases[0]!.id,
+            paymentReference: reference,
+            status: 'VERIFIED',
+            planTitle: purchases[0]!.plan.title,
+          },
+        });
+      } else {
+        await emitAdminEvent(tx, 'PURCHASE_SUBMITTED', {
+          purchaseId: purchases[0]!.id,
+          userId: ctx.auth!.user.id,
+          paymentReference: reference,
+          expectedAmountKobo: total,
+          itemsCount: purchases.length,
+        });
+
+        // Trigger auto mock verification after 10s if enabled
+        scheduleMockAutoVerification({
+          orderReference: reference,
+          amountKobo: total,
+        });
+      }
+
       return {
         paymentReference: reference,
         totalAmountKobo: total,
