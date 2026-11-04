@@ -113,6 +113,13 @@
       "when": 1793269298913,
       "tag": "0015_vengeful_miracleman",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1793722362869,
+      "tag": "0016_receipt_no",
+      "breakpoints": true
     }
   ]
 }

@@ -247,6 +247,7 @@ export async function purchaseDetail(db: Executor, p: typeof purchaseSessions.$i
     rejectionReason: p.reviewReason,
     usageSessionId: session?.id ?? null,
     sessionStatus,
+    receiptNo: p.receiptNo ?? null,
     createdAt: p.createdAt.toISOString(),
     receipts: receipts.sort((a, b) => b.version - a.version).map(receiptMeta),
     canUploadReceipt: RECEIPT_OPEN_STATUSES.includes(p.status),

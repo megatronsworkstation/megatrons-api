@@ -34,6 +34,7 @@ export const ADMIN_EVENT_TYPES = [
   'USER_ROLE_CHANGED',
   'DESK_SALE_RECORDED',
   'CONFIG_UPDATED',
+  'CUSTOMER_PING',
 ] as const;
 
 export type AdminEventType = (typeof ADMIN_EVENT_TYPES)[number];
@@ -109,7 +110,7 @@ export async function emitCustomerEvent(db: Executor, event: CustomerEventPayloa
  * `admin:events` broadcasts carry record ids only. The channel is private to staff now, but the
  * staff app only refetches on each event; full payloads stay on GET /v1/admin/events.
  */
-const ADMIN_BROADCAST_KEYS = ['userId', 'purchaseId', 'usageSessionId', 'saleId'] as const;
+const ADMIN_BROADCAST_KEYS = ['userId', 'purchaseId', 'usageSessionId', 'saleId', 'userName'] as const;
 
 /**
  * Emit an event to the staff console. Call inside the business transaction.

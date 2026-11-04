@@ -86,9 +86,39 @@ export const Purchase = z
     sessionStatus: SessionStatus.nullable()
       .optional()
       .meta({ description: 'Effective status of the pass started from this purchase' }),
+    receiptNo: z.number().int().positive().nullable().optional(),
     createdAt: Timestamp,
   })
   .meta({ id: 'Purchase' });
+
+
+export const ReceiptLineItem = z.object({
+  tag: z.string(),
+  title: z.string(),
+  detail: z.string().nullable(),
+}).meta({ id: 'ReceiptLineItem' });
+
+export const ReceiptData = z.object({
+  receiptNo: z.number().int().positive(),
+  receiptNumber: z.string().meta({ description: 'Formatted receipt number e.g. MW-000123' }),
+  bookedFor: z.string().nullable(),
+  customerName: z.string(),
+  customerEmail: z.string().nullable(),
+  customerPhone: z.string().nullable().optional(),
+  amount: z.number().meta({ description: 'Amount in Naira' }),
+  amountKobo: z.number(),
+  discountAmount: z.number().nullable(),
+  voucherPercentOff: z.number().nullable(),
+  summary: z.string().nullable(),
+  items: z.array(ReceiptLineItem),
+  seatPackage: z.string().nullable(),
+  senderName: z.string(),
+  senderBank: z.string().nullable(),
+  method: z.enum(['transfer', 'cash', 'pos']),
+  sessionId: z.string().nullable(),
+  reference: z.string().nullable(),
+  paidAt: Timestamp,
+}).meta({ id: 'ReceiptData' });
 
 export const PurchaseDetail = Purchase.extend({
   receipts: z.array(ReceiptMeta).meta({ description: 'All versions, newest first' }),

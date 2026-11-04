@@ -20,7 +20,7 @@ const EnvSchema = z.object({
   /** Comma-separated browser origins allowed for CORS + CSRF origin checks. */
   WEB_ORIGINS: z
     .string()
-    .default('http://localhost:3000,http://localhost:3001,https://megatrons-app.vercel.app,https://megatrons-admin-app.vercel.app')
+    .default('http://localhost:3000,http://localhost:3001,http://localhost:3100,https://megatrons-app.vercel.app,https://megatrons-admin-app.vercel.app')
     .transform((v) => {
       const origins = v
         .split(',')
