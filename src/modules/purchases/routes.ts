@@ -1,12 +1,14 @@
 import { getPurchase, receiptDownload, listMyPurchases } from './read.js';
 import { listOrders } from './list.js';
 import { startPurchase, checkoutPurchases, uploadReceipt, reviewPurchase } from './writes.js';
+import { getReceiptData } from './receipt.js';
 import type { ApiRouter } from '../../http/route.js';
 import { IdParams, page } from '../../http/schemas.js';
 import {
   AdminListPurchasesQuery,
   AdminPurchase,
   AdminPurchaseDetail,
+  ReceiptData,
   CheckoutBody,
   CheckoutForm,
   CheckoutResult,
@@ -124,6 +126,7 @@ export function registerPurchaseRoutes(api: ApiRouter) {
     method: 'get',
     path: '/me/purchases/:id/receipts/:receiptId/url',
     operationId: 'getMyReceiptUrl',
+
     summary: 'Download link for one of my receipts',
     tags,
     auth: 'user',
@@ -134,6 +137,19 @@ export function registerPurchaseRoutes(api: ApiRouter) {
       res.setHeader('Cache-Control', 'no-store');
       return receiptDownload(params.id, params.receiptId, auth!.user.id);
     },
+  });
+
+  api.route({
+    method: 'get',
+    path: '/me/purchases/:id/receipt',
+    operationId: 'getMyReceiptData',
+    summary: 'Receipt data for generating receipt image',
+    tags,
+    auth: 'user',
+    params: IdParams,
+    response: { status: 200, description: 'Receipt data', schema: ReceiptData },
+    errors: ['NOT_FOUND'],
+    handler: async ({ params, auth }) => getReceiptData(params.id, auth!.user.id),
   });
 }
 
@@ -213,5 +229,18 @@ export function registerAdminPurchaseRoutes(api: ApiRouter) {
     response: { status: 200, description: 'Verified', schema: AdminPurchaseDetail },
     errors: ['NOT_FOUND', 'INVALID_STATE', 'RECEIPT_CHANGED', 'PAYMENT_ALREADY_USED'],
     handler: (ctx) => reviewPurchase(ctx, 'verify'),
+  });
+
+  api.route({
+    method: 'get',
+    path: '/purchases/:id/receipt',
+    operationId: 'getAdminReceiptData',
+    summary: 'Receipt data for generating receipt image',
+    tags,
+    auth: 'admin',
+    params: IdParams,
+    response: { status: 200, description: 'Receipt data', schema: ReceiptData },
+    errors: ['NOT_FOUND'],
+    handler: async ({ params }) => getReceiptData(params.id),
   });
 }

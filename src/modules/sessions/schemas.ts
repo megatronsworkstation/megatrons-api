@@ -90,6 +90,7 @@ export const ListMySessionsQuery = PageQuery.extend({
 export const AdminSession = UsageSession.extend({
   customer: UserRef,
   authorizedBy: z.string().optional(),
+  paymentReference: z.string().optional(),
 }).meta({ id: 'AdminSession' });
 
 export const AdminSessionDetail = AdminSession.extend({
@@ -128,6 +129,7 @@ export const TodayCheckIn = CheckIn.extend({
   plan: PlanSnapshotSchema,
   sessionStatus: SessionStatus,
   checkedInBy: UserRef,
+  paymentReference: z.string().optional(),
 }).meta({ id: 'TodayCheckIn' });
 
 export const CheckInExistingResult = z

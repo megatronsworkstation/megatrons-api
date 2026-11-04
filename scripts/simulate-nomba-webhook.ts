@@ -1,7 +1,15 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { nombaHashingPayload, type NombaWebhookBody } from '../src/lib/nomba.js';
 
-function parseArgs() {
+function parseArgs(): {
+  ref: string;
+  amountNaira: number;
+  senderName: string;
+  senderAccount: string;
+  bankName: string;
+  targetUrl: string;
+  secret: string;
+} {
   const args = process.argv.slice(2);
   const get = (key: string, fallback = '') => {
     const idx = args.indexOf(`--${key}`);
@@ -39,7 +47,15 @@ Options:
   const targetUrl = get('url', 'http://localhost:4000/v1/webhooks/nomba');
   const secret = get('secret', process.env.NOMBA_WEBHOOK_SECRET || 'test-nomba-webhook-secret');
 
-  return { ref, amountNaira, senderName, senderAccount, bankName, targetUrl, secret };
+  return { ref: ref ?? defaultRef, amountNaira, senderName: senderName ?? "", senderAccount: senderAccount ?? "", bankName: bankName ?? "", targetUrl: targetUrl ?? "", secret: secret ?? "" } as {
+    ref: string;
+    amountNaira: number;
+    senderName: string;
+    senderAccount: string;
+    bankName: string;
+    targetUrl: string;
+    secret: string;
+  };
 }
 
 async function run() {

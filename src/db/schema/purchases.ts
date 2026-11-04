@@ -8,6 +8,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  serial,
   text,
   uniqueIndex,
   uuid,
@@ -51,6 +52,7 @@ export const purchaseSessions = pgTable(
     /** Id of a payment destination from megatron.config.ts. */
     verifiedPaymentDestinationId: text('verified_payment_destination_id'),
     verifiedAmountKobo: bigint('verified_amount_kobo', { mode: 'number' }),
+    receiptNo: serial('receipt_no').notNull().unique(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

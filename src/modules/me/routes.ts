@@ -4,6 +4,8 @@ import { authAccounts, users } from '../../db/schema/index.js';
 import type { ApiRouter } from '../../http/route.js';
 import type { SessionUser } from '../auth/session.js';
 import { Me, UpdateMeBody } from './schemas.js';
+import { emitAdminEvent } from '../admin/events.js';
+import { z } from 'zod';
 import { registerCustomerEventRoutes } from './events.js';
 
 export async function toMe(user: SessionUser) {
@@ -59,6 +61,30 @@ export function registerMeRoutes(api: ApiRouter) {
       
       return toMe(updated || auth!.user);
     }
+  });
+
+  
+  api.route({
+    method: 'post',
+    path: '/me/ping',
+    operationId: 'pingStaff',
+    summary: 'Call staff attention on the front desk console',
+    tags: ['Profile'],
+    auth: 'public',
+    response: {
+      status: 200,
+      description: 'Ping acknowledged',
+      schema: z.object({ ok: z.boolean(), message: z.string() }),
+    },
+    handler: async ({ auth }) => {
+      const db = getDb();
+      await emitAdminEvent(db, 'CUSTOMER_PING', {
+        userId: auth?.user?.id ?? 'guest',
+        userName: auth?.user?.name || auth?.user?.email || 'Guest / Visitor',
+        message: 'Assistance requested at front desk',
+      });
+      return { ok: true, message: 'Front desk notified' };
+    },
   });
 
   registerCustomerEventRoutes(api);

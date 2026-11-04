@@ -114,11 +114,16 @@ export async function adminSession(id: string, db: Executor = getDb(), detail = 
     .where(eq(checkIns.usageSessionId, s.id))
     .orderBy(desc(checkIns.checkedInAt))
     .limit(1);
+  const [pRef] = await db
+    .select({ paymentReference: purchaseSessions.paymentReference })
+    .from(purchaseSessions)
+    .where(eq(purchaseSessions.id, s.purchaseSessionId));
   const view = {
     ...(await sessionView(s, db)),
     customer: userRef(u!),
     // Staff member who recorded the latest visit.
     authorizedBy: lastVisit ? (lastVisit.name ?? lastVisit.email) : undefined,
+    paymentReference: pRef?.paymentReference ?? undefined,
   };
   if (!detail) return view;
   const p = await findPurchase(s.purchaseSessionId, undefined, db);
@@ -209,7 +214,7 @@ export async function todayCheckIns(query: any) {
     },
   });
   const rows = await getDb()
-    .select({ c: checkIns, s: usageSessions, u: users })
+    .select({ c: checkIns, s: usageSessions, u: users, p: purchaseSessions })
     .from(checkIns)
     .innerJoin(usageSessions, eq(usageSessions.id, checkIns.usageSessionId))
     .innerJoin(users, eq(users.id, usageSessions.userId))
@@ -237,6 +242,7 @@ export async function todayCheckIns(query: any) {
           ...attendance(r.c),
           customer: userRef(r.u),
           plan: r.s.planSnapshot,
+          paymentReference: r.p.paymentReference,
           sessionStatus: (await sessionView(r.s)).effectiveStatus,
           checkedInBy: userRef(by!),
         };
