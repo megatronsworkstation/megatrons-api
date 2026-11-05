@@ -32,6 +32,10 @@ export async function getReceiptData(
     throw new AppError('NOT_FOUND', 'Purchase session not found.');
   }
 
+  if (p.status !== 'VERIFIED') {
+    throw new AppError('INVALID_STATE', 'Receipt is only available for verified purchases.');
+  }
+
   // Load all items in this order
   const orderItems = await db
     .select()
@@ -93,7 +97,7 @@ export async function getReceiptData(
     return { tag, title, detail };
   });
 
-  const receiptNo = p.receiptNo;
+  const receiptNo = p.receiptNo ?? 1;
   const receiptNumber = formatReceiptNumber(receiptNo);
 
   let method: 'transfer' | 'cash' | 'pos' = 'transfer';

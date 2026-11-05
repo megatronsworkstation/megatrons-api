@@ -51,14 +51,18 @@ export function registerMeRoutes(api: ApiRouter) {
     response: { status: 200, description: 'Updated profile', schema: Me },
     handler: async ({ auth, body }) => {
       const db = getDb();
-      const [updated] = await db.update(users)
-        .set({
-          name: body.name ?? undefined,
-          phone: body.phone ?? undefined
-        })
+      const patch: { name?: string; phone?: string | null; updatedAt: Date } = {
+        updatedAt: new Date(),
+      };
+      if (body.name !== undefined) patch.name = body.name;
+      if (body.phone !== undefined) patch.phone = body.phone;
+
+      const [updated] = await db
+        .update(users)
+        .set(patch)
         .where(eq(users.id, auth!.user.id))
         .returning();
-      
+
       return toMe(updated || auth!.user);
     }
   });

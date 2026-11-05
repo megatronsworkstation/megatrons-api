@@ -98,7 +98,7 @@ async function change(write: () => Promise<(typeof plans.$inferSelect)[]>, db: E
 export async function createPlan(body: typeof AddPlanBody._output) {
   return getDb().transaction(async (tx) => {
     const [typeObj] = await tx.select().from(planTypes).where(eq(planTypes.name, body.type));
-    const icon = typeObj?.icon ?? body.icon ?? 'clock';
+    const icon = body.icon ?? typeObj?.icon ?? 'clock';
     return change(
       () =>
         tx
@@ -142,11 +142,11 @@ export async function updatePlan(id: string, patch: Record<string, unknown>) {
       );
     const { type, icon: wanted, ...body } = parsed.data;
     let icon: string | undefined;
-    if (patch.type && patch.type !== plan.tier) {
+    if (wanted && wanted !== plan.icon) {
+      icon = wanted;
+    } else if (patch.type && patch.type !== plan.tier) {
       const [typeObj] = await tx.select().from(planTypes).where(eq(planTypes.name, type));
       icon = typeObj?.icon ?? 'clock';
-    } else if (wanted && wanted !== plan.icon) {
-      icon = wanted;
     }
     return change(
       () =>

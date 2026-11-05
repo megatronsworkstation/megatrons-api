@@ -805,6 +805,42 @@
         }
       }
     },
+    "/v1/me/ping": {
+      "post": {
+        "operationId": "pingStaff",
+        "summary": "Call staff attention on the front desk console",
+        "tags": [
+          "Profile"
+        ],
+        "security": [],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Ping acknowledged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/me/events": {
       "get": {
         "operationId": "streamCustomerEvents",
@@ -1136,6 +1172,12 @@
                         "planId"
                       ]
                     }
+                  },
+                  "paymentReference": {
+                    "description": "Reference the customer used on the transfer. Generated when omitted.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
                   }
                 },
                 "required": [
@@ -1662,6 +1704,97 @@
           },
           "404": {
             "description": "Error codes: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/purchases/{id}/receipt": {
+      "get": {
+        "operationId": "getMyReceiptData",
+        "summary": "Receipt data for generating receipt image",
+        "tags": [
+          "Purchases"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "Opaque identifier",
+              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+            },
+            "required": true,
+            "description": "Opaque identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Receipt data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptData"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: INVALID_STATE",
             "content": {
               "application/json": {
                 "schema": {
@@ -4395,6 +4528,98 @@
         }
       }
     },
+    "/v1/admin/purchases/{id}/receipt": {
+      "get": {
+        "operationId": "getAdminReceiptData",
+        "summary": "Receipt data for generating receipt image",
+        "description": "**Admin only.**",
+        "tags": [
+          "Admin · Purchases"
+        ],
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "description": "Opaque identifier",
+              "example": "0199a3b2-5c1e-7d2a-9f10-3b4c5d6e7f80"
+            },
+            "required": true,
+            "description": "Opaque identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Receipt data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptData"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error codes: UNAUTHENTICATED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error codes: ACCOUNT_INACTIVE, FORBIDDEN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error codes: NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error codes: INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Error codes: VALIDATION_ERROR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/admin/check-in/{purchaseId}": {
       "get": {
         "operationId": "getCheckInDetails",
@@ -6003,7 +6228,7 @@
       "get": {
         "operationId": "streamAdminEvents",
         "summary": "Live admin updates (Server-Sent Events)",
-        "description": "Open with `new EventSource(url, { withCredentials: true })`. Each message has `id`, `event` (one of the types below) and JSON `data` with `type`, `at` and record ids.\n\nEvent types: `PURCHASE_SUBMITTED`, `RECEIPT_REPLACED`, `PURCHASE_VERIFIED`, `PURCHASE_REJECTED`, `VOUCHER_REVOKED`, `SESSION_STARTED`, `CHECK_IN_RECORDED`, `SESSION_TERMINATED`, `SESSION_EXPIRED`, `USER_STATUS_CHANGED`, `USER_ROLE_CHANGED`, `DESK_SALE_RECORDED`, `CONFIG_UPDATED`.\n\nThe server closes the stream every ~4.5 minutes (Vercel function limit). The browser reconnects automatically and resumes from `Last-Event-ID`, so no events are lost. `auth-revoked` means sign in again.\n\nTreat events as \"something changed\" signals: refetch the affected list or record.\n\n**Admin only.**",
+        "description": "Open with `new EventSource(url, { withCredentials: true })`. Each message has `id`, `event` (one of the types below) and JSON `data` with `type`, `at` and record ids.\n\nEvent types: `PURCHASE_SUBMITTED`, `RECEIPT_REPLACED`, `PURCHASE_VERIFIED`, `PURCHASE_REJECTED`, `VOUCHER_REVOKED`, `SESSION_STARTED`, `CHECK_IN_RECORDED`, `SESSION_TERMINATED`, `SESSION_EXPIRED`, `USER_STATUS_CHANGED`, `USER_ROLE_CHANGED`, `DESK_SALE_RECORDED`, `CONFIG_UPDATED`, `CUSTOMER_PING`.\n\nThe server closes the stream every ~4.5 minutes (Vercel function limit). The browser reconnects automatically and resumes from `Last-Event-ID`, so no events are lost. `auth-revoked` means sign in again.\n\nTreat events as \"something changed\" signals: refetch the affected list or record.\n\n**Admin only.**",
         "tags": [
           "Admin · Live updates"
         ],
@@ -7452,6 +7677,158 @@
         ],
         "additionalProperties": false,
         "description": "Short-lived download link (Content-Disposition: attachment)"
+      },
+      "ReceiptData": {
+        "type": "object",
+        "properties": {
+          "receiptNo": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "receiptNumber": {
+            "type": "string",
+            "description": "Formatted receipt number e.g. MW-000123"
+          },
+          "bookedFor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "customerEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customerPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "type": "number",
+            "description": "Amount in Naira"
+          },
+          "amountKobo": {
+            "type": "number"
+          },
+          "discountAmount": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "voucherPercentOff": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptLineItem"
+            }
+          },
+          "seatPackage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "senderBank": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "transfer",
+              "cash",
+              "pos"
+            ]
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paidAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$",
+            "description": "ISO 8601 timestamp (UTC)",
+            "example": "2026-10-02T09:15:00.000Z"
+          }
+        },
+        "required": [
+          "receiptNo",
+          "receiptNumber",
+          "bookedFor",
+          "customerName",
+          "customerEmail",
+          "amount",
+          "amountKobo",
+          "discountAmount",
+          "voucherPercentOff",
+          "summary",
+          "items",
+          "seatPackage",
+          "senderName",
+          "senderBank",
+          "method",
+          "sessionId",
+          "reference",
+          "paidAt"
+        ],
+        "additionalProperties": false
+      },
+      "ReceiptLineItem": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "tag",
+          "title",
+          "detail"
+        ],
+        "additionalProperties": false
       },
       "ActiveSessionResponse": {
         "type": "object",
@@ -9166,6 +9543,9 @@
           },
           "authorizedBy": {
             "type": "string"
+          },
+          "paymentReference": {
+            "type": "string"
           }
         },
         "required": [
@@ -9443,6 +9823,9 @@
           "authorizedBy": {
             "type": "string"
           },
+          "paymentReference": {
+            "type": "string"
+          },
           "checkIns": {
             "type": "array",
             "items": {
@@ -9605,6 +9988,9 @@
           },
           "checkedInBy": {
             "$ref": "#/components/schemas/UserRef"
+          },
+          "paymentReference": {
+            "type": "string"
           }
         },
         "required": [
