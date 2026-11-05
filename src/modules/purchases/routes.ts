@@ -148,7 +148,7 @@ export function registerPurchaseRoutes(api: ApiRouter) {
     auth: 'user',
     params: IdParams,
     response: { status: 200, description: 'Receipt data', schema: ReceiptData },
-    errors: ['NOT_FOUND'],
+    errors: ['NOT_FOUND', 'INVALID_STATE'],
     handler: async ({ params, auth }) => getReceiptData(params.id, auth!.user.id),
   });
 }
@@ -240,7 +240,7 @@ export function registerAdminPurchaseRoutes(api: ApiRouter) {
     auth: 'admin',
     params: IdParams,
     response: { status: 200, description: 'Receipt data', schema: ReceiptData },
-    errors: ['NOT_FOUND'],
+    errors: ['NOT_FOUND', 'INVALID_STATE'],
     handler: async ({ params }) => getReceiptData(params.id),
   });
 }

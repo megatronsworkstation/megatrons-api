@@ -107,6 +107,9 @@ export async function listUsers(query: any) {
               ilike(users.name, `%${query.search}%`),
               ilike(users.email, `%${query.search}%`),
               ilike(users.phone, `%${query.search}%`),
+              /^0\d+$/.test(query.search.replace(/\s+/g, ''))
+                ? ilike(users.phone, `%${query.search.replace(/\s+/g, '').slice(1)}%`)
+                : undefined,
             )
           : undefined,
         joined.gte ? gte(users.createdAt, joined.gte) : undefined,

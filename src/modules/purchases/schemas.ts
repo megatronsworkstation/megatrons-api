@@ -137,6 +137,9 @@ export const CheckoutBody = z.object({
     )
     .min(1)
     .max(100),
+  paymentReference: z.string().trim().min(1).max(100).optional().meta({
+    description: 'Reference the customer used on the transfer. Generated when omitted.',
+  }),
 });
 
 const ReceiptFile = z.string().meta({

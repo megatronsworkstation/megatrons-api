@@ -23,8 +23,8 @@ async function main() {
   const delUsage = await db.delete(usageSessions).returning({ id: usageSessions.id });
   console.log(`✓ Deleted ${delUsage.length} usage_sessions rows`);
 
-  // 3. Nullify latest_receipt_id on purchase_sessions to break circular FK constraint
-  await db.update(purchaseSessions).set({ latestReceiptId: null });
+  // 3. Nullify latest_receipt_id and reviewed_receipt_id on purchase_sessions to break circular FK constraint
+  await db.update(purchaseSessions).set({ latestReceiptId: null, reviewedReceiptId: null });
   console.log(`✓ Detached receipts from purchase_sessions`);
 
   // 4. Delete desk sales and purchase receipts
