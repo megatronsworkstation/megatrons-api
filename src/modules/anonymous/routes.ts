@@ -35,7 +35,7 @@ export function registerAnonymousRoutes(api: ApiRouter) {
     operationId: 'submitAnonymousMessage',
     summary: 'Submit an anonymous message',
     description:
-      'Public, unauthenticated endpoint. Messages are capped at 125 characters. Senders can optionally chain up to 4 parts within 1 hour using the returned chainToken.',
+      'Public, unauthenticated endpoint. Messages are capped at 150 characters. Senders can optionally chain up to 3 parts within 1 hour using the returned chainToken.',
     tags: ['Anonymous'],
     auth: 'public',
     body: SubmitAnonymousBody,
