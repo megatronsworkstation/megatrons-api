@@ -7,6 +7,7 @@ import { registerReceiptCleanupRoutes } from '../modules/admin/receipt-cleanup.j
 import { registerStorageUsageRoutes } from '../modules/admin/storage-usage.js';
 import { registerAdminUserRoutes } from '../modules/admin/users.js';
 import { registerAuthRoutes } from '../modules/auth/routes.js';
+import { registerAdminAnonymousRoutes, registerAnonymousRoutes } from '../modules/anonymous/routes.js';
 import { registerAdminCatalogRoutes, registerCatalogRoutes } from '../modules/catalog/routes.js';
 import { registerMeRoutes } from '../modules/me/routes.js';
 import {
@@ -30,6 +31,7 @@ export function buildApi() {
   registerAuthRoutes(api);
   registerMeRoutes(api);
   registerCatalogRoutes(api);
+  registerAnonymousRoutes(api);
   registerPurchaseRoutes(api);
   registerSessionRoutes(api);
   registerRealtimeRoutes(api);
@@ -43,6 +45,7 @@ export function buildApi() {
   registerReceiptCleanupRoutes(adminApi);
   registerStorageUsageRoutes(adminApi);
   registerAdminConfigRoutes(adminApi);
+  registerAdminAnonymousRoutes(adminApi);
   registerAdminEventRoutes(adminApi);
 
   v1.use('/admin', admin);
@@ -68,6 +71,7 @@ export function buildApi() {
       { name: 'Auth' },
       { name: 'Profile' },
       { name: 'Plans' },
+      { name: 'Anonymous' },
       { name: 'Purchases' },
       { name: 'Sessions' },
       { name: 'Realtime' },
@@ -80,6 +84,7 @@ export function buildApi() {
       { name: 'Admin · Sales' },
       { name: 'Admin · Storage' },
       { name: 'Admin · Config' },
+      { name: 'Admin · Anonymous' },
       { name: 'Admin · Live updates' },
     ],
     components: {
