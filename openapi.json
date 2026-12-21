@@ -1014,7 +1014,7 @@
       "post": {
         "operationId": "submitAnonymousMessage",
         "summary": "Submit an anonymous message",
-        "description": "Public, unauthenticated endpoint. Messages are capped at 500 characters. Senders can optionally chain up to 4 parts within 1 hour using the returned chainToken.",
+        "description": "Public, unauthenticated endpoint. Messages are capped at 125 characters. Senders can optionally chain up to 4 parts within 1 hour using the returned chainToken.",
         "tags": [
           "Anonymous"
         ],
@@ -6468,7 +6468,7 @@
           "message": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 500
+            "maxLength": 125
           },
           "continueFrom": {
             "type": "object",
