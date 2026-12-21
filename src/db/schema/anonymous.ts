@@ -5,7 +5,7 @@ import { createdAt, id } from './_shared.js';
  * Unauthenticated anonymous messages (questions, suggestions, feedback).
  * No user_id, email, session token, or IP address is ever stored here.
  *
- * Long entries (over 100 chars) can be optionally chained together up to 5 parts
+ * Long entries (over 125 chars) can be optionally chained together up to 4 parts
  * within 1 hour using an opaque chain token whose keyed hash is stored per row.
  */
 export const anonymousMessages = pgTable(
