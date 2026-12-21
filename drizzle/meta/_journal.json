@@ -120,6 +120,13 @@
       "when": 1793722362869,
       "tag": "0016_receipt_no",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797859627000,
+      "tag": "0017_anonymous_messages",
+      "breakpoints": true
     }
   ]
 }
