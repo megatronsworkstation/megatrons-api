@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { Id, PageQuery, Timestamp } from '../../http/schemas.js';
 
-export const ANONYMOUS_MAX_CHARS = 125;
-export const ANONYMOUS_MAX_PARTS = 4;
+export const ANONYMOUS_MAX_CHARS = 150;
+export const ANONYMOUS_MAX_PARTS = 3;
 export const ANONYMOUS_CHAIN_TTL_MS = 60 * 60 * 1000; // 1 hour
 
 export const SubmitAnonymousBody = z
